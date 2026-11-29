@@ -8,6 +8,7 @@ import {
   type SettingsUpdate,
 } from "@kisan/contracts";
 import { demoSession } from "../mocks/auth";
+import { emitDataSync } from "./sync";
 
 export interface SettingsClient {
   get(): Promise<Settings>;
@@ -29,7 +30,9 @@ const http: SettingsClient = {
       body: JSON.stringify(input),
     });
     if (!res.ok) throw new Error("Could not save settings");
-    return settingsSchema.parse((await res.json()).data);
+    const saved = settingsSchema.parse((await res.json()).data);
+    emitDataSync("settings");
+    return saved;
   },
 };
 let demoSettings: Settings = {
@@ -84,6 +87,7 @@ const demo: SettingsClient = {
     demoSettings = settingsSchema.parse({ ...demoSettings, ...input });
     localStorage.setItem(demoStorageKey, JSON.stringify(demoSettings));
     syncDemoSession(demoSettings);
+    emitDataSync("settings");
     return { ...demoSettings };
   },
 };

@@ -34,6 +34,9 @@ export const dashboardSchema = dashboardQuerySchema.safeExtend({
   recentActivity: z.array(recentActivityItemSchema).max(20),
 
   // Extended SaaS Analytics (Optional for contract backwards-compatibility)
+  totalEquipmentCount: z.number().int().nonnegative().optional(),
+  activeEquipmentCount: z.number().int().nonnegative().optional(),
+  pendingFarmersCount: z.number().int().nonnegative().optional(),
   revenueGrowthPct: z.number().optional(),
   collectedPct: z.number().optional(),
   pendingPct: z.number().optional(),
@@ -68,11 +71,18 @@ export const dashboardSchema = dashboardQuerySchema.safeExtend({
   machineryStats: z
     .array(
       z.object({
+        equipmentId: z.string().optional(),
         name: z.string(),
         kind: z.string(),
-        utilizationPct: z.number(),
+        utilizationPct: z.number().optional(),
         worksCount: z.number().int().nonnegative(),
+        operatingHours: z.number().nonnegative().optional(),
+        availableHours: z.number().nonnegative().optional(),
+        operatingHoursComplete: z.boolean().optional(),
+        associatedWorkPaise: moneyPaiseSchema.optional(),
+        status: z.string().optional(),
         image: z.string().optional(),
+        isOwnerPhoto: z.boolean().optional(),
       }),
     )
     .optional(),
@@ -81,6 +91,8 @@ export const dashboardSchema = dashboardQuerySchema.safeExtend({
     .array(
       z.object({
         farmerName: z.string(),
+        village: z.string().optional(),
+        pendingBillsCount: z.number().int().nonnegative().optional(),
         works: z.string(),
         totalPaise: moneyPaiseSchema,
         paidPaise: moneyPaiseSchema,

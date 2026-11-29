@@ -31,5 +31,6 @@ export function createInvoiceRouter(
   router.use(requireAuthRequest, json({ limit: "4kb" }));
   router.post("/", controller.issue);
   router.post("/:id/void", controller.void);
+  router.post("/:id/adjust", controller.adjust);
   return router;
 }

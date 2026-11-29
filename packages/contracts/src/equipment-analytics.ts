@@ -1,5 +1,58 @@
 import type { Equipment, Job } from "./index";
 
+const EQUIPMENT_IMAGE_SLUG: Record<string, string> = {
+  TRACTOR: "tractor",
+  ROTAVATOR: "rotavator",
+  PLOUGH: "plough",
+  CULTIVATOR: "cultivator",
+  HARROW: "harrow",
+  TROLLEY: "trolley",
+  TRAILER: "trolley",
+};
+
+export function equipmentImagePath(kind: string, photoDataUrl?: string) {
+  if (photoDataUrl) return photoDataUrl;
+  const slug = EQUIPMENT_IMAGE_SLUG[kind.toUpperCase()] ?? "other";
+  return `/equipment/${slug}.webp`;
+}
+
+export function calculateFleetUtilization(
+  equipment: Equipment[],
+  byId: Record<string, EquipmentWork>,
+) {
+  const activeAssets = equipment.filter(
+    (item) =>
+      item.active && item.status !== "INACTIVE" && item.status !== "MAINTENANCE",
+  );
+  const eligible = activeAssets.filter((item) => {
+    const row = byId[item.id];
+    return (
+      row !== undefined &&
+      row.operatingHoursComplete &&
+      row.availableHours !== undefined &&
+      row.availableHours > 0
+    );
+  });
+  const totalOperatingHours = eligible.reduce(
+    (sum, item) => sum + (byId[item.id]?.operatingHours ?? 0),
+    0,
+  );
+  const totalAvailableHours = eligible.reduce(
+    (sum, item) => sum + (byId[item.id]?.availableHours ?? 0),
+    0,
+  );
+  return {
+    activeCount: activeAssets.length,
+    configuredCount: eligible.length,
+    operatingHours: Math.round(totalOperatingHours * 10) / 10,
+    availableHours: Math.round(totalAvailableHours * 10) / 10,
+    utilizationPct:
+      totalAvailableHours > 0
+        ? Math.round((1000 * totalOperatingHours) / totalAvailableHours) / 10
+        : undefined,
+  };
+}
+
 export type EquipmentWork = {
   equipmentId: string;
   completedJobs: number;
@@ -63,10 +116,14 @@ export function calculateEquipmentAnalytics(
       },
     ]),
   );
+  let businessOperatingHours = 0;
+  let businessOperatingHoursComplete = true;
   for (const job of complete) {
     const jobAssets = new Set<string>();
     const partnerJobs = new Map<string, Set<string>>();
     for (const line of job.lines) {
+      if (line.operatingHours === undefined) businessOperatingHoursComplete = false;
+      else businessOperatingHours += Number(line.operatingHours);
       const ids = [...new Set(line.equipmentIds)].filter((id) => byId[id]);
       for (const id of ids) {
         const row = byId[id];
@@ -156,9 +213,10 @@ export function calculateEquipmentAnalytics(
         : undefined;
     if (availability) {
       row.availableHours = availability.hours;
-      if (availability.hours > 0 && row.operatingHoursComplete)
+      if (availability.hours > 0 && row.operatingHoursComplete) {
         row.utilizationPct =
           Math.round((1000 * row.operatingHours) / availability.hours) / 10;
+      }
     }
     row.trend.sort((a, b) => a.month.localeCompare(b.month));
     row.history.sort((a, b) => b.date.localeCompare(a.date));
@@ -167,6 +225,8 @@ export function calculateEquipmentAnalytics(
   return {
     totalCompletedJobs: complete.length,
     businessWorkPaise: complete.reduce((sum, job) => sum + job.totalPaise, 0),
+    businessOperatingHours: Math.round(businessOperatingHours * 10) / 10,
+    businessOperatingHoursComplete,
     byId,
   };
 }

@@ -47,6 +47,14 @@ export function reportCsv(report: Report) {
       row.estimatedOutstandingPaise,
       "",
     ]),
+    ...(report.farmers ?? []).map((row) => [
+      "farmer",
+      row.farmerName,
+      row.workValuePaise,
+      row.collectionsPaise,
+      row.outstandingPaise,
+      row.completedJobs,
+    ]),
     ...report.collectionsByMethod.map((row) => [
       "method",
       row.method,

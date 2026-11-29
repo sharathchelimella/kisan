@@ -25,7 +25,7 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
-  // Close dropdowns on outside click
+  // Close dropdowns on outside click or Escape key
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (langRef.current && !langRef.current.contains(event.target as Node)) {
@@ -38,8 +38,19 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
         setNotifMenuOpen(false);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setLangMenuOpen(false);
+        setProfileMenuOpen(false);
+        setNotifMenuOpen(false);
+      }
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   const currentLang =
@@ -66,19 +77,19 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
           <button
             type="button"
             onClick={onOpenMobileMenu}
-            className="md:hidden p-1.5 text-[#17251C] hover:bg-gray-100 rounded-lg transition-colors"
+            className="md:hidden p-1.5 text-[#17251C] hover:bg-gray-100 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]"
             aria-label="Toggle sidebar"
           >
-            <Menu size={20} />
+            <Menu size={20} aria-hidden="true" />
           </button>
         )}
         <button
           type="button"
           onClick={onOpenMobileMenu}
-          className="hidden md:flex p-1.5 text-[#647067] hover:text-[#17251C] hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+          className="hidden md:flex p-1.5 text-[#647067] hover:text-[#17251C] hover:bg-gray-100 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]"
           aria-label="Toggle navigation"
         >
-          <Menu size={20} />
+          <Menu size={20} aria-hidden="true" />
         </button>
 
         {/* Global Search Component */}
@@ -92,13 +103,14 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
           <button
             type="button"
             onClick={() => setLangMenuOpen(!langMenuOpen)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs md:text-sm font-medium text-[#17251C] hover:bg-gray-100 transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs md:text-sm font-medium text-[#17251C] hover:bg-gray-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]"
+            aria-label={t("language")}
             aria-expanded={langMenuOpen}
             aria-haspopup="true"
           >
-            <Globe size={16} className="text-[#647067]" />
+            <Globe size={16} className="text-[#647067]" aria-hidden="true" />
             <span className="hidden sm:inline font-medium">{currentLang}</span>
-            <ChevronDown size={14} className="text-[#647067]" />
+            <ChevronDown size={14} className="text-[#647067]" aria-hidden="true" />
           </button>
 
           {langMenuOpen && (
@@ -157,14 +169,16 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
           <button
             type="button"
             onClick={() => setNotifMenuOpen(!notifMenuOpen)}
-            className="relative p-2 rounded-xl text-[#647067] hover:text-[#17251C] hover:bg-gray-100 transition-colors cursor-pointer"
+            className="relative p-2 rounded-xl text-[#647067] hover:text-[#17251C] hover:bg-gray-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]"
             aria-label="View notifications"
+            aria-expanded={notifMenuOpen}
+            aria-haspopup="true"
           >
-            <Bell size={18} />
+            <Bell size={18} aria-hidden="true" />
           </button>
 
           {notifMenuOpen && (
-            <div className="absolute right-0 mt-1.5 w-72 bg-white rounded-2xl shadow-xl border border-[#E3E8E4] p-3 z-50 animate-scale-in text-xs">
+            <div className="absolute right-0 mt-1.5 w-72 bg-white rounded-2xl shadow-xl border border-[#E3E8E4] p-3 z-50 animate-scale-in text-xs overscroll-contain">
               <div className="flex items-center justify-between pb-2 border-b border-[#F1F5F3]">
                 <span className="font-bold text-[#17251C]">Notifications</span>
               </div>
@@ -178,7 +192,7 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
           <button
             type="button"
             onClick={() => setProfileMenuOpen(!profileMenuOpen)}
-            className="flex items-center gap-2 pl-1 pr-1.5 py-1 rounded-full hover:bg-gray-100 transition-all cursor-pointer"
+            className="flex items-center gap-2 pl-1 pr-1.5 py-1 rounded-full hover:bg-gray-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]"
             aria-expanded={profileMenuOpen}
             aria-haspopup="true"
           >
@@ -189,11 +203,11 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
             <span className="text-xs md:text-sm font-bold text-[#17251C] hidden sm:inline">
               Kisan Owner
             </span>
-            <ChevronDown size={14} className="text-[#647067]" />
+            <ChevronDown size={14} className="text-[#647067]" aria-hidden="true" />
           </button>
 
           {profileMenuOpen && (
-            <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-2xl shadow-xl border border-[#E3E8E4] py-1.5 z-50 animate-scale-in">
+            <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-2xl shadow-xl border border-[#E3E8E4] py-1.5 z-50 animate-scale-in overscroll-contain">
               <div className="px-3.5 py-2 border-b border-[#F1F5F3]">
                 <p className="text-xs font-bold text-[#17251C]">Kisan Owner</p>
                 <p className="text-[11px] text-[#647067] truncate">owner@kisan.ag</p>
@@ -203,7 +217,7 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
                 className="w-full text-left px-3.5 py-2 text-xs flex items-center gap-2 text-[#17251C] hover:bg-gray-50 no-underline"
                 onClick={() => setProfileMenuOpen(false)}
               >
-                <User size={14} className="text-[#647067]" />
+                <User size={14} className="text-[#647067]" aria-hidden="true" />
                 <span>My Profile</span>
               </Link>
               <Link
@@ -211,15 +225,15 @@ export function Header({ onOpenMobileMenu }: { onOpenMobileMenu?: () => void }) 
                 className="w-full text-left px-3.5 py-2 text-xs flex items-center gap-2 text-[#17251C] hover:bg-gray-50 no-underline"
                 onClick={() => setProfileMenuOpen(false)}
               >
-                <Settings size={14} className="text-[#647067]" />
+                <Settings size={14} className="text-[#647067]" aria-hidden="true" />
                 <span>Settings</span>
               </Link>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full text-left px-3.5 py-2 text-xs flex items-center gap-2 text-red-600 hover:bg-red-50 border-t border-[#F1F5F3] mt-1"
+                className="w-full text-left px-3.5 py-2 text-xs flex items-center gap-2 text-red-600 hover:bg-red-50 border-t border-[#F1F5F3] mt-1 transition-colors"
               >
-                <LogOut size={14} />
+                <LogOut size={14} aria-hidden="true" />
                 <span>Sign Out</span>
               </button>
             </div>

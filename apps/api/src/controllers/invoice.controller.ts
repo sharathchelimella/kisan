@@ -1,6 +1,7 @@
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import {
+  adjustInvoiceSchema,
   businessDateSchema,
   invoiceStatusSchema,
   issueInvoiceSchema,
@@ -16,6 +17,10 @@ import { createInvoiceService } from "../services/invoice.service";
 
 const querySchema = z.object({
   q: z.string().trim().max(100).optional(),
+  farmerId: z.string().trim().max(100).optional(),
+  village: z.string().trim().max(120).optional(),
+  machinery: z.string().trim().max(120).optional(),
+  tab: z.enum(["ALL", "PAID", "PENDING", "PARTIAL"]).optional(),
   status: invoiceStatusSchema.optional(),
   from: businessDateSchema.optional(),
   to: businessDateSchema.optional(),
@@ -27,7 +32,7 @@ const voidSchema = z
   .strict();
 export function createInvoiceController(
   repository: InvoiceRepository,
-): Record<"issue" | "list" | "get" | "pdf" | "void", RequestHandler> {
+): Record<"issue" | "list" | "get" | "pdf" | "void" | "adjust", RequestHandler> {
   const service = createInvoiceService(repository);
   return {
     issue: async (req, res) => {
@@ -90,6 +95,22 @@ export function createInvoiceController(
       } catch (error) {
         if (error instanceof InvoiceConflict)
           authError(res, 409, "CANNOT_VOID", error.message);
+        else throw error;
+      }
+    },
+    adjust: async (req, res) => {
+      try {
+        const { amountPaise, reason } = adjustInvoiceSchema.parse(req.body);
+        const invoice = await service.adjust(
+          res.locals.businessId,
+          String(req.params.id),
+          amountPaise,
+          reason,
+        );
+        res.json({ data: invoice, meta: { requestId: res.locals.requestId } });
+      } catch (error) {
+        if (error instanceof InvoiceConflict)
+          authError(res, 409, "CANNOT_ADJUST", error.message);
         else throw error;
       }
     },

@@ -14,8 +14,8 @@ export const billingResources = {
     share: "Share",
     voidReason: "Reason for voiding",
     void: "Void invoice",
-    issue: "Issue bill",
-    issueError: "Could not issue bill",
+    issue: "Bill generated",
+    issueError: "Could not mark work completed",
   },
   te: {
     search: "బిల్లు లేదా రైతును వెతకండి",

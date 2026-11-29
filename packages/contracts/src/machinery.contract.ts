@@ -41,6 +41,9 @@ export const serviceInputSchema = z
     name: z.string().trim().min(1),
     unit: pricingUnitSchema,
     defaultRatePaise: moneyPaiseSchema,
+    supportedUnits: z.array(pricingUnitSchema).min(1).optional(),
+    acreRatePaise: moneyPaiseSchema.optional(),
+    hourlyRatePaise: moneyPaiseSchema.optional(),
     equipmentIds: z.array(idSchema),
     active: z.boolean(),
   })

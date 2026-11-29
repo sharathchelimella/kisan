@@ -12,6 +12,10 @@ export function createFarmerService(repository: FarmerRepository) {
       repository.list(businessId, farmerDirectoryQuerySchema.parse(query)),
     summary: (businessId: string) => repository.summary(businessId),
     get: (businessId: string, id: string) => repository.get(businessId, id),
+    statement: (businessId: string, id: string) =>
+      repository.statement
+        ? repository.statement(businessId, id)
+        : Promise.resolve(null),
     create: (businessId: string, input: unknown) =>
       repository.create(businessId, farmerWriteSchema.parse(input)),
     update: (businessId: string, id: string, input: unknown) =>

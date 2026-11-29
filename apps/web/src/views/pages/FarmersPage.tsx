@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Users,
@@ -29,7 +29,6 @@ import { FarmerDetailPage } from "./FarmerDetailPage";
 import { Loading } from "../components/ui";
 
 export function FarmersPage() {
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
 
   const rawParams = Object.fromEntries(params);
@@ -49,6 +48,16 @@ export function FarmersPage() {
   const [editingFarmer, setEditingFarmer] = useState<Farmer | null>(null);
   const [deletingFarmer, setDeletingFarmer] = useState<Farmer | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  useEffect(() => {
+    if (!deletingFarmer) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !deleteBusy) setDeletingFarmer(null);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [deletingFarmer, deleteBusy]);
 
   // Local filter states for smooth debouncing
   const [searchTerm, setSearchTerm] = useState(query.q ?? "");
@@ -93,6 +102,7 @@ export function FarmersPage() {
 
   async function confirmDeleteOrArchive(farmer: Farmer) {
     setDeleteBusy(true);
+    setDeleteError("");
     try {
       if (farmer.totalWorks && farmer.totalWorks > 0) {
         // Has financial records -> safely archive
@@ -106,45 +116,34 @@ export function FarmersPage() {
       }
       setDeletingFarmer(null);
       state.refresh();
-    } catch {
-      // fallback
+    } catch (err: unknown) {
+      setDeleteError(
+        err instanceof Error
+          ? err.message
+          : "Failed to update farmer record. Please try again.",
+      );
     } finally {
       setDeleteBusy(false);
     }
   }
 
-  // Calculate dynamic KPI summary
+  // Live summary from the backend / single demo ledger (never fake numbers)
   const summary = useMemo(() => {
     if (state.data?.summary) {
       return state.data.summary;
     }
-    // Default reconciled numbers matching Image 1
     return {
-      totalFarmers: state.data?.total || 124,
-      totalWorkCount: 386,
-      totalAmountPaise: 124800000,
-      pendingAmountPaise: 23650000,
-      villages: [
-        "Lingampalli",
-        "Kothapalli",
-        "Venkatapalli",
-        "Chintalapalli",
-        "Rangampet",
-        "Peddapalli",
-        "Mallampet",
-        "Mancherial",
-        "Hajipur",
-        "Luxettipet",
-        "Jannaram",
-        "Dandepally",
-        "Naspur",
-      ],
+      totalFarmers: 0,
+      totalWorkCount: 0,
+      totalAmountPaise: 0,
+      pendingAmountPaise: 0,
+      villages: [] as string[],
     };
   }, [state.data]);
 
   const villageList = summary.villages || [];
   const farmersList = state.data?.items || [];
-  const totalItems = state.data?.total ?? 124;
+  const totalItems = state.data?.total ?? 0;
   const pageSize = query.pageSize ?? 10;
   const currentPage = query.page ?? 1;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
@@ -153,12 +152,12 @@ export function FarmersPage() {
   const endRecord = Math.min(currentPage * pageSize, totalItems);
 
   return (
-    <section className="space-y-2.5 md:space-y-3 animate-fade-in pb-2">
-      {/* 1. Header matching Image 1 */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+    <section className="space-y-3 md:space-y-4 animate-fade-in pb-12">
+      {/* 1. Header with compact Total Farmers summary card */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-[#15803D] flex-shrink-0 shadow-none">
-            <Users size={20} strokeWidth={2.4} />
+            <Users size={20} strokeWidth={2.4} aria-hidden="true" />
           </div>
           <div>
             <h1 className="text-xl md:text-[24px] font-bold text-[#17251C] tracking-tight leading-tight">
@@ -169,15 +168,9 @@ export function FarmersPage() {
             </p>
           </div>
         </div>
-      </div>
 
-      {/* 2. Four KPI Summary Cards */}
-      <FarmerKpiCards
-        totalFarmers={summary.totalFarmers}
-        totalWork={summary.totalWorkCount}
-        totalAmountPaise={summary.totalAmountPaise}
-        pendingAmountPaise={summary.pendingAmountPaise}
-      />
+        <FarmerKpiCards totalFarmers={summary.totalFarmers} />
+      </div>
 
       {/* 3. Search, Filters, and Add Farmer Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -187,25 +180,31 @@ export function FarmersPage() {
           <div className="relative flex-1 min-w-[220px]">
             <Search
               size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#647067]"
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#647067] pointer-events-none"
+              aria-hidden="true"
             />
             <input
-              type="text"
+              type="search"
+              name="farmerSearch"
+              autoComplete="off"
+              aria-label="Search farmer by name or phone number"
               value={searchTerm}
               onChange={(e) => handleSearch(e.target.value)}
-              placeholder="Search farmer by name or phone number..."
-              className="w-full pl-9 pr-3 py-2 bg-white border border-[#E2E8E5] rounded-xl text-xs text-[#17251C] placeholder:text-[#94A3B8] shadow-none focus:outline-none focus:border-[#15803D] transition-colors"
+              placeholder="Search farmer by name or phone number…"
+              className="w-full pl-9 pr-3 py-2 bg-white border border-[#E2E8E5] rounded-xl text-xs text-[#17251C] placeholder:text-[#94A3B8] shadow-none focus-visible:outline-none focus-visible:border-[#15803D] focus-visible:ring-2 focus-visible:ring-[#15803D]/25 transition-colors"
             />
           </div>
 
           {/* Village Filter Dropdown */}
           <div className="relative">
-            <div className="flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E2E8E5] rounded-xl text-xs text-[#17251C] shadow-none cursor-pointer hover:border-emerald-300 transition-colors">
-              <MapPin size={14} className="text-[#15803D] flex-shrink-0" />
+            <div className="flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E2E8E5] rounded-xl text-xs text-[#17251C] shadow-none cursor-pointer hover:border-emerald-300 focus-within:border-[#15803D] focus-within:ring-2 focus-within:ring-[#15803D]/25 transition-colors">
+              <MapPin size={14} className="text-[#15803D] flex-shrink-0" aria-hidden="true" />
               <select
+                name="villageFilter"
+                aria-label="Filter by village"
                 value={selectedVillage || "All Villages"}
                 onChange={(e) => handleVillageChange(e.target.value)}
-                className="bg-transparent border-none text-xs text-[#17251C] font-medium pr-5 focus:outline-none cursor-pointer appearance-none"
+                className="bg-white border-none text-xs text-[#17251C] font-medium pr-5 focus-visible:outline-none cursor-pointer appearance-none"
               >
                 <option value="All Villages">All Villages</option>
                 {villageList.map((v) => (
@@ -217,6 +216,7 @@ export function FarmersPage() {
               <ChevronDown
                 size={13}
                 className="text-[#647067] absolute right-2.5 pointer-events-none"
+                aria-hidden="true"
               />
             </div>
           </div>
@@ -224,10 +224,11 @@ export function FarmersPage() {
           {/* Optional Archive toggle */}
           {archiveFilter === "true" && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800">
-              <Archive size={12} />
+              <Archive size={12} aria-hidden="true" />
               <span>Viewing Archived</span>
               <button
                 type="button"
+                aria-label="Clear archived filter"
                 onClick={() => handleArchiveChange("false")}
                 className="ml-1 text-amber-900 font-bold hover:underline cursor-pointer"
               >
@@ -242,9 +243,9 @@ export function FarmersPage() {
           <button
             type="button"
             onClick={() => setIsAddModalOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#087A32] hover:bg-[#066127] text-white rounded-xl text-xs font-semibold transition-all shadow-none cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#087A32] hover:bg-[#066127] text-white rounded-xl text-xs font-semibold transition-colors shadow-none cursor-pointer"
           >
-            <UserPlus size={15} strokeWidth={2.2} />
+            <UserPlus size={15} strokeWidth={2.2} aria-hidden="true" />
             <span>Add Farmer</span>
           </button>
         </div>
@@ -269,37 +270,28 @@ export function FarmersPage() {
         </div>
       )}
 
-      {/* 4. Professional Farmers Data Table */}
-      <div className="bg-white rounded-2xl border border-[#E8ECE9] overflow-hidden shadow-none">
+      {/* 4. Simplified 5-Column Farmers Directory Table */}
+      <div
+        data-menu-boundary
+        className="bg-white rounded-2xl border border-[#E8ECE9] shadow-none overflow-hidden min-h-[430px]"
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-[#E5F3E7] text-[#17251C] font-semibold border-b border-[#E8ECE9]">
-                <th className="py-2.5 px-3 text-center w-12 font-semibold">
+                <th className="py-2.5 px-3 text-center font-semibold w-16">
                   S.No
                 </th>
-                <th className="py-2.5 px-4 font-semibold min-w-[170px]">
+                <th className="py-2.5 px-4 font-semibold w-[36%] min-w-[200px]">
                   Farmer Name
                 </th>
-                <th className="py-2.5 px-4 font-semibold min-w-[140px]">
+                <th className="py-2.5 px-4 font-semibold w-[24%] min-w-[160px]">
                   Phone Number
                 </th>
-                <th className="py-2.5 px-4 font-semibold min-w-[130px]">
+                <th className="py-2.5 px-4 font-semibold w-[26%] min-w-[160px]">
                   Village
                 </th>
-                <th className="py-2.5 px-3 text-center font-semibold min-w-[85px]">
-                  Total Work
-                </th>
-                <th className="py-2.5 px-4 text-right font-semibold min-w-[105px]">
-                  Total Amount
-                </th>
-                <th className="py-2.5 px-4 text-right font-semibold min-w-[105px]">
-                  Paid Amount
-                </th>
-                <th className="py-2.5 px-4 text-center font-semibold min-w-[125px]">
-                  Pending Amount
-                </th>
-                <th className="py-2.5 px-3 text-center font-semibold w-16">
+                <th className="py-2.5 px-3 text-center font-semibold w-20">
                   Actions
                 </th>
               </tr>
@@ -308,8 +300,8 @@ export function FarmersPage() {
               {farmersList.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
-                    className="py-10 text-center text-xs text-[#647067]"
+                    colSpan={5}
+                    className="py-8 text-center text-xs text-[#647067]"
                   >
                     No farmers found matching your search or village filter.
                   </td>
@@ -318,28 +310,24 @@ export function FarmersPage() {
                 farmersList.map((farmer, idx) => {
                   const serialNo = (currentPage - 1) * pageSize + idx + 1;
                   const initial = farmer.name ? farmer.name[0].toUpperCase() : "F";
-                  const totalWorks = farmer.totalWorks ?? 0;
-                  const totalPaise = farmer.totalAmountPaise ?? 0;
-                  const paidPaise = farmer.paidAmountPaise ?? 0;
-                  const pendingPaise = farmer.pendingAmountPaise ?? 0;
 
                   return (
                     <tr
                       key={farmer.id}
-                      className="hover:bg-[#F5FAF5] transition-colors h-[41px]"
+                      className="hover:bg-[#F5FAF5] transition-colors"
                     >
                       {/* 1. S.No */}
-                      <td className="py-1.5 px-3 text-center text-xs text-[#647067] font-medium">
+                      <td className="py-2.5 px-3 text-center text-xs text-[#647067] font-medium tabular-nums">
                         {serialNo}
                       </td>
 
                       {/* 2. Farmer Name with Avatar */}
-                      <td className="py-1.5 px-4">
+                      <td className="py-2.5 px-4">
                         <Link
                           to={`/farmers/${farmer.id}`}
-                          className="flex items-center gap-2 group no-underline"
+                          className="inline-flex items-center gap-2.5 group no-underline max-w-full"
                         >
-                          <span className="w-6 h-6 rounded-full bg-[#D5EED9] text-[#064B35] font-bold text-[11px] flex items-center justify-center flex-shrink-0 shadow-none">
+                          <span className="w-7 h-7 rounded-full bg-[#D5EED9] text-[#064B35] font-bold text-xs flex items-center justify-center flex-shrink-0 shadow-none">
                             {initial}
                           </span>
                           <span className="font-bold text-[#17251C] group-hover:text-[#15803D] transition-colors truncate">
@@ -349,16 +337,17 @@ export function FarmersPage() {
                       </td>
 
                       {/* 3. Phone Number with Green Icon */}
-                      <td className="py-1.5 px-4">
+                      <td className="py-2.5 px-4">
                         <div className="flex items-center gap-1.5 text-xs text-[#17251C]">
                           <Phone
-                            size={12}
+                            size={13}
                             className="text-[#15803D] flex-shrink-0"
+                            aria-hidden="true"
                           />
                           {farmer.mobile ? (
                             <a
                               href={`tel:${farmer.mobile.replace(/\s+/g, "")}`}
-                              className="hover:text-[#15803D] hover:underline transition-colors font-mono"
+                              className="hover:text-[#15803D] hover:underline transition-colors font-mono tabular-nums"
                             >
                               {farmer.mobile}
                             </a>
@@ -369,60 +358,26 @@ export function FarmersPage() {
                       </td>
 
                       {/* 4. Village with Green Icon */}
-                      <td className="py-1.5 px-4">
+                      <td className="py-2.5 px-4">
                         <div className="flex items-center gap-1.5 text-xs text-[#17251C]">
                           <MapPin
-                            size={12}
+                            size={13}
                             className="text-[#15803D] flex-shrink-0"
+                            aria-hidden="true"
                           />
                           <span className="truncate">{farmer.village}</span>
                         </div>
                       </td>
 
-                      {/* 5. Total Work */}
-                      <td className="py-1.5 px-3 text-center">
-                        <Link
-                          to={`/jobs?farmerId=${encodeURIComponent(farmer.id)}`}
-                          className="text-xs font-semibold text-[#17251C] hover:text-[#15803D] hover:underline"
-                        >
-                          {totalWorks}
-                        </Link>
-                      </td>
-
-                      {/* 6. Total Amount */}
-                      <td className="py-1.5 px-4 text-right text-xs font-bold text-[#17251C] font-mono">
-                        {formatFarmerCurrency(totalPaise)}
-                      </td>
-
-                      {/* 7. Paid Amount */}
-                      <td className="py-1.5 px-4 text-right text-xs font-bold text-[#17251C] font-mono">
-                        {formatFarmerCurrency(paidPaise)}
-                      </td>
-
-                      {/* 8. Pending Amount Badge */}
-                      <td className="py-1.5 px-4 text-center">
-                        <Link
-                          to={`/invoices?farmerId=${encodeURIComponent(farmer.id)}`}
-                          className="inline-block"
-                        >
-                          {pendingPaise > 0 ? (
-                            <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FDE8E7] text-[#B91C1C]">
-                              {formatFarmerCurrency(pendingPaise)}
-                            </span>
-                          ) : (
-                            <span className="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#E4F6E4] text-[#15803D]">
-                              ₹ 0
-                            </span>
-                          )}
-                        </Link>
-                      </td>
-
-                      {/* 9. Actions Column with 3 dots */}
-                      <td className="py-1.5 px-3 text-center">
+                      {/* 5. Actions Column with 3 dots */}
+                      <td className="py-2.5 px-3 text-center">
                         <FarmerActionMenu
                           farmer={farmer}
                           onEdit={(f) => setEditingFarmer(f)}
-                          onDelete={(f) => setDeletingFarmer(f)}
+                          onDelete={(f) => {
+                            setDeleteError("");
+                            setDeletingFarmer(f);
+                          }}
                         />
                       </td>
                     </tr>
@@ -435,7 +390,7 @@ export function FarmersPage() {
       </div>
 
       {/* 5. Pagination Footer */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 text-xs text-[#647067]">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 text-xs text-[#647067] tabular-nums">
         {/* Left: Showing entries */}
         <div>
           Showing {startRecord} – {endRecord} of {totalItems} farmers
@@ -455,7 +410,7 @@ export function FarmersPage() {
             }`}
             aria-label="Previous page"
           >
-            <ChevronLeft size={16} />
+            <ChevronLeft size={16} aria-hidden="true" />
           </button>
 
           {/* Dynamic Page Buttons: 1, 2, 3, ..., 13 */}
@@ -494,8 +449,10 @@ export function FarmersPage() {
                 <button
                   key={item}
                   type="button"
+                  aria-current={isActive ? "page" : undefined}
+                  aria-label={`Page ${item}`}
                   onClick={() => handlePageChange(item)}
-                  className={`w-7 h-7 rounded-lg text-xs font-semibold flex items-center justify-center transition-all cursor-pointer ${
+                  className={`w-7 h-7 rounded-lg text-xs font-semibold flex items-center justify-center transition-colors cursor-pointer ${
                     isActive
                       ? "bg-[#15803D] text-white shadow-none"
                       : "text-[#17251C] hover:bg-gray-100"
@@ -518,7 +475,7 @@ export function FarmersPage() {
             }`}
             aria-label="Next page"
           >
-            <ChevronRight size={16} />
+            <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -550,13 +507,14 @@ export function FarmersPage() {
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="delete-farmer-dialog-title"
         >
-          <div className="bg-white rounded-2xl shadow-xl border border-[#E2E8E5] w-full max-w-md p-6 space-y-4 animate-scale-in">
+          <div className="bg-white rounded-2xl shadow-xl border border-[#E2E8E5] w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 space-y-4 animate-scale-in">
             <div className="flex items-center gap-3 text-amber-600">
               <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center">
-                <AlertTriangle size={22} />
+                <AlertTriangle size={22} aria-hidden="true" />
               </div>
-              <h3 className="text-base font-bold text-[#17251C]">
+              <h3 id="delete-farmer-dialog-title" className="text-base font-bold text-[#17251C]">
                 {deletingFarmer.totalWorks && deletingFarmer.totalWorks > 0
                   ? "Archive Farmer Record"
                   : "Delete Farmer Record"}
@@ -584,6 +542,12 @@ export function FarmersPage() {
               )}
             </p>
 
+            {deleteError && (
+              <p role="alert" className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+                {deleteError}
+              </p>
+            )}
+
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#E8ECE9]">
               <button
                 type="button"
@@ -597,9 +561,9 @@ export function FarmersPage() {
                 type="button"
                 onClick={() => void confirmDeleteOrArchive(deletingFarmer)}
                 disabled={deleteBusy}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm transition-all cursor-pointer"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
               >
-                {deleteBusy && <LoaderCircle size={14} className="animate-spin" />}
+                {deleteBusy && <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                 <span>
                   {deletingFarmer.totalWorks && deletingFarmer.totalWorks > 0
                     ? "Safe Archive"

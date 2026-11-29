@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { jobQuerySchema, type JobQuery } from "@kisan/contracts";
+import { formatDurationLabel, formatTime12h, parseRupees } from "@kisan/domain";
 import { useJobRecord, useJobRecords } from "../../controllers/useJobRecords";
 import { jobReadClient } from "../../services/job-records";
-import { invoiceClient } from "../../services/invoices";
 import { Button, Card, Field, Loading } from "../components/ui";
 
 const money = (paise: number) =>
@@ -30,6 +30,7 @@ export function WorkRecordsPage() {
       <Card className="records-filters">
         <Field
           label={t("records.search")}
+          type="search"
           value={query.q ?? ""}
           onChange={(event) => update("q", event.target.value)}
         />
@@ -73,7 +74,7 @@ export function WorkRecordsPage() {
             onChange={(event) => update("state", event.target.value)}
           >
             <option value="">{t("records.all")}</option>
-            {["DRAFT", "COMPLETED", "BILLED", "CANCELLED"].map((state) => (
+            {["DRAFT", "BILLED", "CANCELLED"].map((state) => (
               <option key={state}>{state}</option>
             ))}
           </select>
@@ -107,6 +108,21 @@ export function WorkRecordsPage() {
                       {job.workDate} · {job.village}
                     </p>
                     <p>{job.services.join(", ")}</p>
+                    {job.linesSummary && job.linesSummary.length > 0 && (
+                      <p className="text-xs text-gray-600 tabular-nums">
+                        {job.linesSummary
+                          .map((line) =>
+                            line.unit === "HOUR" && line.totalMinutes
+                              ? `${formatDurationLabel(line.totalMinutes)}${
+                                  line.startTime && line.endTime
+                                    ? ` (${formatTime12h(line.startTime)} – ${formatTime12h(line.endTime)}${line.endsNextDay ? " Next Day" : ""})`
+                                    : ""
+                                }`
+                              : `${line.quantity} ${line.unit}`,
+                          )
+                          .join(" · ")}
+                      </p>
+                    )}
                     <small>
                       {t("work.savedId")}: {job.id}
                     </small>
@@ -148,25 +164,74 @@ export function WorkRecordPage() {
   const { id = "" } = useParams();
   const { record, loading, error, setRecord } = useJobRecord(id);
   const [reason, setReason] = useState("");
+  const [editQty, setEditQty] = useState("");
+  const [editRate, setEditRate] = useState("");
+  const [editReason, setEditReason] = useState("");
+  const [showEdit, setShowEdit] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState(false);
-  const [issuedId, setIssuedId] = useState<string | null>(null);
-  async function issue() {
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  async function completeWork() {
+    if (!jobReadClient.complete) return;
+    setBusy(true);
     try {
-      const invoice = await invoiceClient.issue(id);
-      setIssuedId(invoice.id);
-      setActionError(false);
-    } catch {
-      setActionError(true);
+      setRecord(await jobReadClient.complete(id));
+      setActionError(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : t("billing.issueError"));
+    } finally {
+      setBusy(false);
     }
   }
+
+  async function correctWork() {
+    if (!record || !jobReadClient.correct) return;
+    setBusy(true);
+    try {
+      const updated = await jobReadClient.correct(id, {
+        reason: editReason.trim(),
+        lines: record.lines.map((line, idx) => {
+          const qty = idx === 0 && editQty ? editQty : line.quantity;
+          const rateRs = idx === 0 && editRate ? editRate : "";
+          if (rateRs) {
+            return {
+              serviceId: line.serviceId,
+              equipmentIds: line.equipmentIds,
+              unit: line.unit,
+              quantity: qty,
+              pricingMode: "CUSTOM_RATE" as const,
+              agreedRatePaise: parseRupees(rateRs),
+              reason: editReason.trim(),
+            };
+          }
+          return {
+            serviceId: line.serviceId,
+            equipmentIds: line.equipmentIds,
+            unit: line.unit,
+            quantity: qty,
+            pricingMode: "DEFAULT_RATE" as const,
+            reason: editReason.trim(),
+          };
+        }),
+      });
+      setRecord(updated);
+      setShowEdit(false);
+      setEditReason("");
+      setActionError(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not update work");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function cancel() {
     setBusy(true);
     try {
       setRecord(await jobReadClient.cancel(id, reason));
-      setActionError(false);
-    } catch {
-      setActionError(true);
+      setActionError(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : t("records.cancelError"));
     } finally {
       setBusy(false);
     }
@@ -186,6 +251,7 @@ export function WorkRecordPage() {
             </p>
             <p>
               {record.workDate} · {record.village} · {record.state}
+              {record.invoiceNumber ? ` · Bill ${record.invoiceNumber}` : ""}
             </p>
             <p>
               {t("records.farmerId")}: {record.farmerId}
@@ -198,8 +264,19 @@ export function WorkRecordPage() {
               <Card key={line.lineId}>
                 <h2>{line.serviceNameSnapshot}</h2>
                 <p>
-                  {line.quantity} {line.unit} · {line.pricingMode}
+                  {line.unit === "HOUR" && line.totalMinutes
+                    ? `${formatDurationLabel(line.totalMinutes)} (${line.quantity} Hours)`
+                    : `${line.quantity} ${line.unit}`}{" "}
+                  · {line.pricingMode}
                 </p>
+                {line.unit === "HOUR" && line.startTime && line.endTime && (
+                  <p className="text-xs text-gray-600 tabular-nums">
+                    {formatTime12h(line.startTime)} – {formatTime12h(line.endTime)}
+                    {line.endsNextDay ? " (Next Day)" : ""}
+                    {" @ "}
+                    {money(line.agreedRatePaise ?? line.defaultRateSnapshotPaise)}/Hr
+                  </p>
+                )}
                 <p>{money(line.totalPaise)}</p>
               </Card>
             ))}
@@ -207,13 +284,61 @@ export function WorkRecordPage() {
           <h2>
             {t("work.total")}: {money(record.totalPaise)}
           </h2>
-          {record.state === "COMPLETED" && !record.invoiceId && (
-            <Button onClick={issue}>{t("billing.issue")}</Button>
-          )}
-          {(issuedId || record.invoiceId) && (
-            <Link to={`/invoices/${issuedId ?? record.invoiceId}`}>
-              {t("billing.view")}
-            </Link>
+          <div className="flex flex-wrap gap-3">
+            {record.state === "DRAFT" && jobReadClient.complete && (
+              <Button busy={busy} onClick={completeWork}>
+                Mark Completed &amp; Auto-Bill
+              </Button>
+            )}
+            {record.invoiceId && (
+              <Link to={`/invoices/${record.invoiceId}`}>
+                {t("billing.view")}
+              </Link>
+            )}
+            {record.state !== "CANCELLED" && jobReadClient.correct && (
+              <Button
+                onClick={() => {
+                  setEditQty(record.lines[0]?.quantity ?? "1");
+                  setEditRate(
+                    String(
+                      (record.lines[0]?.agreedRatePaise ??
+                        record.lines[0]?.defaultRateSnapshotPaise ??
+                        0) / 100,
+                    ),
+                  );
+                  setShowEdit((prev) => !prev);
+                }}
+              >
+                {showEdit ? "Close Edit" : "Edit Unpaid Work"}
+              </Button>
+            )}
+          </div>
+          {showEdit && record.state !== "CANCELLED" && (
+            <Card>
+              <h2>Correct Unpaid Work</h2>
+              <Field
+                label="Quantity"
+                value={editQty}
+                onChange={(e) => setEditQty(e.target.value)}
+              />
+              <Field
+                label="Rate (₹)"
+                value={editRate}
+                onChange={(e) => setEditRate(e.target.value)}
+              />
+              <Field
+                label="Reason for correction"
+                value={editReason}
+                onChange={(e) => setEditReason(e.target.value)}
+              />
+              <Button
+                disabled={editReason.trim().length < 3 || !editQty}
+                busy={busy}
+                onClick={correctWork}
+              >
+                Save Correction
+              </Button>
+            </Card>
           )}
           {record.revisions.length > 0 && (
             <Card>
@@ -225,26 +350,25 @@ export function WorkRecordPage() {
               ))}
             </Card>
           )}
-          {["DRAFT", "COMPLETED"].includes(record.state) &&
-            !record.invoiceId && (
-              <Card>
-                <h2>{t("records.cancel")}</h2>
-                <p>{t("records.cancelHelp")}</p>
-                <Field
-                  label={t("records.reason")}
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                />
-                <Button
-                  disabled={reason.trim().length < 3}
-                  busy={busy}
-                  onClick={cancel}
-                >
-                  {t("records.confirmCancel")}
-                </Button>
-                {actionError && <p role="alert">{t("records.cancelError")}</p>}
-              </Card>
-            )}
+          {record.state !== "CANCELLED" && (
+            <Card>
+              <h2>{t("records.cancel")}</h2>
+              <p>{t("records.cancelHelp")}</p>
+              <Field
+                label={t("records.reason")}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+              <Button
+                disabled={reason.trim().length < 3}
+                busy={busy}
+                onClick={cancel}
+              >
+                {t("records.confirmCancel")}
+              </Button>
+              {actionError && <p role="alert">{actionError}</p>}
+            </Card>
+          )}
           <Link to="/jobs/new">{t("records.newWork")}</Link>
         </>
       )}

@@ -41,7 +41,7 @@ export function AddWorkStepper({ currentStep, onStepClick }: AddWorkStepperProps
                   type="button"
                   disabled={!isClickable}
                   onClick={() => isClickable && onStepClick(idx)}
-                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-sm font-bold transition-all duration-200 ${
+                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-sm font-bold transition-colors duration-200 tabular-nums ${
                     isDone
                       ? "bg-[#16812F] text-white shadow-sm hover:brightness-105 cursor-pointer"
                       : isActive
@@ -51,7 +51,7 @@ export function AddWorkStepper({ currentStep, onStepClick }: AddWorkStepperProps
                   aria-current={isActive ? "step" : undefined}
                 >
                   {isDone ? (
-                    <Check className="w-5 h-5 text-white stroke-[2.5]" />
+                    <Check className="w-5 h-5 text-white stroke-[2.5]" aria-hidden="true" />
                   ) : (
                     <span>{idx + 1}</span>
                   )}

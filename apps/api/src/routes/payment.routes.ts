@@ -27,8 +27,12 @@ export function createPaymentRouter(
   const controller = createPaymentController(repository);
   router.get("/dues", controller.dues);
   router.get("/receipts", controller.receipts);
+  router.get("/receipts/:id", controller.getReceipt);
+  router.get("/summary", controller.summary);
+  router.get("/outstanding", controller.outstanding);
   router.use(requireAuthRequest, json({ limit: "8kb" }));
   router.post("/receipts", controller.post);
+  router.post("/farmer", controller.postFarmer);
   router.post("/receipts/:id/reverse", controller.reverse);
   return router;
 }

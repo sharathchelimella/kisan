@@ -26,19 +26,41 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
         setCustomMode(false);
       }
     }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setOpen(false);
+        setCustomMode(false);
+      }
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
+  const todayStr = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const [ty, tm, td] = todayStr.split("-").map(Number);
+  const shiftDays = (days: number) =>
+    new Date(Date.UTC(ty, tm - 1, td + days)).toISOString().slice(0, 10);
+  const shiftMonthsStart = (monthsBack: number) =>
+    new Date(Date.UTC(ty, tm - 1 - monthsBack, 1)).toISOString().slice(0, 10);
+  const lastMonthEnd = new Date(Date.UTC(ty, tm - 1, 0)).toISOString().slice(0, 10);
+
   const presets = [
-    { label: "This Month (Jan 1 – Jan 31, 2025)", from: "2025-01-01", to: "2025-01-31" },
-    { label: "Today", from: "2026-11-27", to: "2026-11-27" },
-    { label: "Last 7 days", from: "2026-11-20", to: "2026-11-27" },
-    { label: "This Month (Nov 2026)", from: "2026-11-01", to: "2026-11-27" },
-    { label: "Last Month (Oct 2026)", from: "2026-10-01", to: "2026-10-31" },
-    { label: "Last 3 Months", from: "2026-09-01", to: "2026-11-27" },
-    { label: "Last 6 Months", from: "2026-06-01", to: "2026-11-27" },
-    { label: "This Year", from: "2026-01-01", to: "2026-11-27" },
+    { label: "Today", from: todayStr, to: todayStr },
+    { label: "Last 7 days", from: shiftDays(-6), to: todayStr },
+    { label: "This Month", from: `${todayStr.slice(0, 7)}-01`, to: todayStr },
+    { label: "Last Month", from: shiftMonthsStart(1), to: lastMonthEnd },
+    { label: "Last 3 Months", from: shiftMonthsStart(2), to: todayStr },
+    { label: "Last 6 Months", from: shiftMonthsStart(5), to: todayStr },
+    { label: "This Year", from: `${ty}-01-01`, to: todayStr },
   ];
 
   return (
@@ -47,17 +69,18 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 px-3 py-1.5 md:py-2 rounded-xl bg-white border border-[#E3E8E4] text-xs md:text-sm font-medium text-[#17251C] shadow-xs hover:border-[#15803D]/40 transition-all cursor-pointer"
+        className="flex items-center gap-2 px-3 py-1.5 md:py-2 rounded-xl bg-white border border-[#E3E8E4] text-xs md:text-sm font-medium text-[#17251C] shadow-xs hover:border-[#15803D]/40 transition-colors cursor-pointer"
+        aria-label="Date range period"
         aria-expanded={open}
         aria-haspopup="true"
       >
-        <Calendar size={15} className="text-[#17251C]" />
+        <Calendar size={15} className="text-[#17251C]" aria-hidden="true" />
         <span className="font-medium">{value.label || `${value.from} – ${value.to}`}</span>
-        <ChevronDown size={14} className="text-[#647067]" />
+        <ChevronDown size={14} className="text-[#647067]" aria-hidden="true" />
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-1.5 w-72 bg-white rounded-2xl shadow-xl border border-[#E3E8E4] p-2.5 z-50 animate-scale-in">
+        <div className="absolute right-0 mt-1.5 w-72 bg-white rounded-2xl shadow-xl border border-[#E3E8E4] p-2.5 z-50 animate-scale-in overscroll-contain">
           <p className="text-[11px] font-bold text-[#647067] uppercase tracking-wider px-2 py-1">
             Date Range Period
           </p>
@@ -81,7 +104,7 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
                   }`}
                 >
                   <span>{preset.label}</span>
-                  {isSelected && <Check size={14} className="text-[#15803D]" />}
+                  {isSelected && <Check size={14} className="text-[#15803D]" aria-hidden="true" />}
                 </button>
               );
             })}
@@ -93,25 +116,29 @@ export function DateRangePicker({ value, onChange }: DateRangePickerProps) {
               <button
                 type="button"
                 onClick={() => setCustomMode(true)}
-                className="w-full text-left px-3 py-1.5 text-xs text-[#15803D] font-semibold hover:bg-emerald-50 rounded-xl"
+                className="w-full text-left px-3 py-1.5 text-xs text-[#15803D] font-semibold hover:bg-emerald-50 rounded-xl transition-colors"
               >
-                + Custom Date Range...
+                + Custom Date Range…
               </button>
             ) : (
               <div className="p-2 space-y-2 bg-[#F8FAF9] rounded-xl border border-[#E3E8E4]">
                 <div className="flex items-center gap-1.5">
                   <input
                     type="date"
+                    name="fromDate"
+                    aria-label="From date"
                     value={customFrom}
                     onChange={(e) => setCustomFrom(e.target.value)}
-                    className="w-1/2 p-1.5 text-xs rounded-lg border border-[#E3E8E4] bg-white"
+                    className="w-1/2 p-1.5 text-xs rounded-lg border border-[#E3E8E4] bg-white text-[#17251C]"
                   />
                   <span className="text-xs text-[#647067]">to</span>
                   <input
                     type="date"
+                    name="toDate"
+                    aria-label="To date"
                     value={customTo}
                     onChange={(e) => setCustomTo(e.target.value)}
-                    className="w-1/2 p-1.5 text-xs rounded-lg border border-[#E3E8E4] bg-white"
+                    className="w-1/2 p-1.5 text-xs rounded-lg border border-[#E3E8E4] bg-white text-[#17251C]"
                   />
                 </div>
                 <button

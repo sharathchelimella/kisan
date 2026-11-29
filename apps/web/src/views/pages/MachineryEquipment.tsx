@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Activity,
   CalendarDays,
@@ -10,14 +11,17 @@ import {
   Tractor,
   Wrench,
 } from "lucide-react";
-import type {
-  Equipment,
-  EquipmentInput,
-  EquipmentWork,
+import {
+  calculateFleetUtilization,
+  type Equipment,
+  type EquipmentInput,
+  type EquipmentWork,
 } from "@kisan/contracts";
 import { catalogClient } from "../../services/catalog";
+import { subscribeDataSync } from "../../services/sync";
 import { authClient } from "../../services/auth";
 import { equipmentModelSuggestions } from "../../models/equipment-model-catalog";
+import { ConfirmDialog } from "../components/common";
 
 const categories = [
   {
@@ -197,6 +201,14 @@ function EquipmentWizard({
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) onClose();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [busy, onClose]);
   const category =
     categories.find((entry) => entry.kind === form.kind) ?? categories[6];
   const update = (patch: Partial<EquipmentInput>) =>
@@ -262,10 +274,11 @@ function EquipmentWizard({
               <button
                 type="button"
                 key={entry.kind}
+                aria-pressed={form.kind === entry.kind}
                 className={form.kind === entry.kind ? "chosen" : ""}
                 onClick={() => update({ kind: entry.kind })}
               >
-                <img src={imageFor(entry.kind)} alt="" />
+                <img src={imageFor(entry.kind)} alt="" width={180} height={90} />
                 <strong>{entry.label}</strong>
                 <small>Representative image</small>
               </button>
@@ -283,6 +296,7 @@ function EquipmentWizard({
                 <button
                   key={brand}
                   type="button"
+                  aria-pressed={form.brand === brand}
                   className={form.brand === brand ? "chosen" : ""}
                   onClick={() => update({ brand })}
                 >
@@ -295,7 +309,7 @@ function EquipmentWizard({
               <input
                 value={form.brand ?? ""}
                 onChange={(event) => update({ brand: event.target.value })}
-                placeholder="Enter brand"
+                placeholder="Enter brand…"
               />
             </label>
           </div>
@@ -315,6 +329,7 @@ function EquipmentWizard({
                   <button
                     type="button"
                     key={model}
+                    aria-pressed={form.model === model}
                     className={form.model === model ? "chosen" : ""}
                     onClick={() => update({ model })}
                   >
@@ -328,7 +343,7 @@ function EquipmentWizard({
               <input
                 value={form.model ?? ""}
                 onChange={(event) => update({ model: event.target.value })}
-                placeholder="Model or custom equipment"
+                placeholder="Model or custom equipment…"
               />
             </label>
           </div>
@@ -340,7 +355,7 @@ function EquipmentWizard({
               <input
                 value={form.name}
                 onChange={(event) => update({ name: event.target.value })}
-                placeholder="e.g. My 575 DI tractor"
+                placeholder="e.g. My 575 DI tractor…"
               />
             </label>
             <label>
@@ -486,7 +501,7 @@ function EquipmentWizard({
         )}
         {step === 5 && (
           <div className="machine-preview">
-            <img src={form.photoDataUrl || imageFor(form.kind)} alt="" />
+            <img src={form.photoDataUrl || imageFor(form.kind)} alt="" width={260} height={173} />
             <div>
               <h3>{form.name}</h3>
               <p>
@@ -584,6 +599,8 @@ function EquipmentDetails({
       <div className="machine-detail-head">
         <img
           src={item.photoDataUrl || imageFor(item.kind)}
+          width={140}
+          height={85}
           alt={
             item.photoDataUrl
               ? item.name
@@ -630,7 +647,7 @@ function EquipmentDetails({
           ))}
       </div>
       <div className="machine-info">
-        <Activity size={18} />
+        <Activity size={18} aria-hidden="true" />
         <div>
           <strong>Included in Dashboard Analytics</strong>
           <p>
@@ -766,7 +783,7 @@ function EquipmentDetails({
       )}
       {(item.lastServiceDate || item.nextMaintenanceDate) && (
         <div className="machine-maintenance">
-          <CalendarDays size={18} />
+          <CalendarDays size={18} aria-hidden="true" />
           <span>Last service: {item.lastServiceDate || "—"}</span>
           <span>Next maintenance: {item.nextMaintenanceDate || "—"}</span>
         </div>
@@ -847,6 +864,9 @@ function EquipmentDetails({
                     <img
                       src={partner.photoDataUrl || imageFor(partner.kind)}
                       alt=""
+                      width={48}
+                      height={38}
+                      loading="lazy"
                     />
                     <span>
                       <strong>{partner.name}</strong>
@@ -898,6 +918,8 @@ function EquipmentDetails({
 }
 
 export function MachineryEquipment() {
+  const [searchParams] = useSearchParams();
+  const urlEquipmentId = searchParams.get("equipmentId") ?? "";
   const [items, setItems] = useState<Equipment[]>([]);
   const [analytics, setAnalytics] =
     useState<Awaited<ReturnType<typeof catalogClient.analytics>>>();
@@ -908,7 +930,7 @@ export function MachineryEquipment() {
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(urlEquipmentId);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const [status, setStatus] = useState("all");
@@ -918,6 +940,18 @@ export function MachineryEquipment() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [timeZone, setTimeZone] = useState("Asia/Kolkata");
+  const [confirmArchiveItem, setConfirmArchiveItem] = useState<Equipment | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  useEffect(() => {
+    return subscribeDataSync(["equipment", "services", "jobs"], () =>
+      setRevision((value) => value + 1),
+    );
+  }, []);
+  useEffect(() => {
+    if (urlEquipmentId) {
+      setSelected(urlEquipmentId);
+    }
+  }, [urlEquipmentId]);
   useEffect(() => {
     void authClient
       .me()
@@ -945,15 +979,26 @@ export function MachineryEquipment() {
       if (live) {
         setItems(result);
         setAnalytics(stats);
-        setSelected((value) =>
-          result.some((entry) => entry.id === value)
-            ? value
-            : (result.find((entry) => entry.active && entry.kind === "TRACTOR")
-                ?.id ??
-              result.find((entry) => entry.active)?.id ??
-              result[0]?.id ??
-              ""),
-        );
+        if (urlEquipmentId) {
+          const requested = result.find((entry) => entry.id === urlEquipmentId);
+          if (requested && !requested.active) {
+            setArchived(true);
+          }
+        }
+        setSelected((value) => {
+          if (urlEquipmentId && result.some((entry) => entry.id === urlEquipmentId)) {
+            return urlEquipmentId;
+          }
+          if (result.some((entry) => entry.id === value)) {
+            return value;
+          }
+          return (
+            result.find((entry) => entry.active && entry.kind === "TRACTOR")?.id ??
+            result.find((entry) => entry.active)?.id ??
+            result[0]?.id ??
+            ""
+          );
+        });
         setLoading(false);
       }
     })().catch(() => {
@@ -965,7 +1010,7 @@ export function MachineryEquipment() {
     return () => {
       live = false;
     };
-  }, [revision]);
+  }, [revision, urlEquipmentId]);
   const [start, end] = bounds(period, timeZone, from, to);
   const [monthStart, monthEnd] = bounds("month", timeZone, "", "");
   useEffect(() => {
@@ -1034,20 +1079,12 @@ export function MachineryEquipment() {
       item.status !== "MAINTENANCE",
   );
   const activeCount = activeItems.length;
-  const utilizationValues = activeItems.map(
-    (item) => monthlyAnalytics?.byId[item.id]?.utilizationPct,
-  );
-  const averageUtilization =
-    utilizationValues.length > 0 &&
-    utilizationValues.every((value) => value !== undefined)
-      ? utilizationValues.reduce((sum, value) => sum + (value ?? 0), 0) /
-        utilizationValues.length
-      : undefined;
-  async function archive(item: Equipment) {
-    if (
-      !window.confirm((item.active ? "Archive " : "Restore ") + item.name + "?")
-    )
-      return;
+  const averageUtilization = calculateFleetUtilization(
+    items,
+    monthlyAnalytics?.byId ?? {},
+  ).utilizationPct;
+  async function executeArchive(item: Equipment) {
+    setArchiveBusy(true);
     try {
       const { id, ...input } = item;
       await catalogClient.saveEquipment(
@@ -1058,9 +1095,12 @@ export function MachineryEquipment() {
         },
         id,
       );
+      setConfirmArchiveItem(null);
       setRevision((value) => value + 1);
     } catch {
       setError(true);
+    } finally {
+      setArchiveBusy(false);
     }
   }
   return (
@@ -1080,7 +1120,7 @@ export function MachineryEquipment() {
       <div className="machinery-kpis">
         <div>
           <span>
-            <Tractor />
+            <Tractor aria-hidden="true" />
           </span>
           <p>
             Total Equipment<strong>{items.length}</strong>
@@ -1089,7 +1129,7 @@ export function MachineryEquipment() {
         </div>
         <div>
           <span>
-            <Wrench />
+            <Wrench aria-hidden="true" />
           </span>
           <p>
             Active Equipment<strong>{activeCount}</strong>
@@ -1098,7 +1138,7 @@ export function MachineryEquipment() {
         </div>
         <div>
           <span>
-            <Activity />
+            <Activity aria-hidden="true" />
           </span>
           <p>
             Average Utilization
@@ -1112,7 +1152,7 @@ export function MachineryEquipment() {
         </div>
         <div>
           <span>
-            <ClipboardList />
+            <ClipboardList aria-hidden="true" />
           </span>
           <p>
             Total Completed Jobs
@@ -1123,15 +1163,19 @@ export function MachineryEquipment() {
       </div>
       <div className="machinery-toolbar">
         <div className="machinery-tabs">
-          <button type="button" className="active">
+          <button type="button" className="active" aria-pressed="true">
             Equipment
           </button>
-          <a href="/machinery?tab=services">Services</a>
+          <Link to="/machinery?tab=services">Services</Link>
         </div>
         <label className="machine-search">
-          <Search size={18} />
+          <Search size={18} aria-hidden="true" />
           <input
-            placeholder="Search equipment by name or model..."
+            type="search"
+            name="equipmentSearch"
+            autoComplete="off"
+            aria-label="Search equipment by name or model"
+            placeholder="Search equipment by name or model…"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -1173,7 +1217,7 @@ export function MachineryEquipment() {
           className="machine-add"
           onClick={() => setEditor("new")}
         >
-          <Plus size={18} /> Add Equipment
+          <Plus size={18} aria-hidden="true" /> Add Equipment
         </button>
         <label className="machine-archived">
           <input
@@ -1184,11 +1228,11 @@ export function MachineryEquipment() {
           Archived
         </label>
       </div>
-      {loading && <p>Loading equipment…</p>}
+      {loading && <p role="status">Loading equipment…</p>}
       {error && (
         <p role="alert">
           Equipment could not be loaded.{" "}
-          <button onClick={() => setRevision((value) => value + 1)}>
+          <button type="button" onClick={() => setRevision((value) => value + 1)}>
             Retry
           </button>
         </p>
@@ -1215,11 +1259,15 @@ export function MachineryEquipment() {
                     >
                       <button
                         type="button"
+                        aria-label={`Select ${item.name}`}
                         className="machine-image-button"
                         onClick={() => setSelected(item.id)}
                       >
                         <img
                           src={item.photoDataUrl || imageFor(item.kind)}
+                          width={180}
+                          height={111}
+                          loading="lazy"
                           alt={
                             item.photoDataUrl
                               ? item.name
@@ -1231,6 +1279,7 @@ export function MachineryEquipment() {
                         <CircleCheck
                           className="machine-selected-icon"
                           size={24}
+                          aria-hidden="true"
                         />
                       )}
                       <div className="machine-card-body">
@@ -1287,12 +1336,12 @@ export function MachineryEquipment() {
                             <summary
                               aria-label={"More actions for " + item.name}
                             >
-                              <Ellipsis size={18} />
+                              <Ellipsis size={18} aria-hidden="true" />
                             </summary>
                             <div>
                               <button
                                 type="button"
-                                onClick={() => void archive(item)}
+                                onClick={() => setConfirmArchiveItem(item)}
                               >
                                 {item.active ? "Archive" : "Restore"}
                               </button>
@@ -1308,7 +1357,7 @@ export function MachineryEquipment() {
               <div className="machine-empty">
                 No equipment in this view.{" "}
                 {items.length === 0 && (
-                  <button onClick={() => setEditor("new")}>
+                  <button type="button" onClick={() => setEditor("new")}>
                     Register your first machine
                   </button>
                 )}
@@ -1330,7 +1379,7 @@ export function MachineryEquipment() {
               select={setSelected}
               timeZone={timeZone}
               edit={() => setEditor(chosen)}
-              toggleArchive={() => void archive(chosen)}
+              toggleArchive={() => setConfirmArchiveItem(chosen)}
               periodFrom={start}
               periodTo={end}
               saveAvailability={async (hours) => {
@@ -1365,6 +1414,20 @@ export function MachineryEquipment() {
           }}
         />
       )}
+      <ConfirmDialog
+        open={Boolean(confirmArchiveItem)}
+        title={confirmArchiveItem?.active ? "Archive Equipment" : "Restore Equipment"}
+        description={
+          confirmArchiveItem
+            ? `${confirmArchiveItem.active ? "Archive" : "Restore"} ${confirmArchiveItem.name}?`
+            : ""
+        }
+        confirmLabel={confirmArchiveItem?.active ? "Archive" : "Restore"}
+        cancelLabel="Cancel"
+        busy={archiveBusy}
+        onConfirm={() => confirmArchiveItem && void executeArchive(confirmArchiveItem)}
+        onCancel={() => !archiveBusy && setConfirmArchiveItem(null)}
+      />
     </section>
   );
 }

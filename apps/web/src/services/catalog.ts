@@ -10,6 +10,7 @@ import {
 } from "@kisan/contracts";
 import type { CatalogClient } from "../models/catalog";
 import { demoCatalog } from "../mocks/catalog";
+import { emitDataSync } from "./sync";
 
 async function request(path: string, method = "GET", body?: object) {
   const response = await fetch(API_PREFIX + path, {
@@ -44,22 +45,26 @@ const httpCatalog: CatalogClient = {
     return servicePageSchema.parse(await request("/services" + params(query)));
   },
   async saveEquipment(input, id) {
-    return equipmentSchema.parse(
+    const saved = equipmentSchema.parse(
       await request(
         "/equipment" + (id ? "/" + encodeURIComponent(id) : ""),
         id ? "PATCH" : "POST",
         input,
       ),
     );
+    emitDataSync("equipment");
+    return saved;
   },
   async saveService(input, id) {
-    return serviceSchema.parse(
+    const saved = serviceSchema.parse(
       await request(
         "/services" + (id ? "/" + encodeURIComponent(id) : ""),
         id ? "PATCH" : "POST",
         input,
       ),
     );
+    emitDataSync("services");
+    return saved;
   },
   async getEquipment(id) {
     try {

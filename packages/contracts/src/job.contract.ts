@@ -22,12 +22,21 @@ export const jobStateSchema = z.enum([
   "BILLED",
   "CANCELLED",
 ]);
+const time24Schema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const offsetDatetimeSchema = z.iso.datetime({ offset: true });
 const lineFields = z.object({
   serviceId: idSchema,
   equipmentIds: z.array(idSchema),
   unit: pricingUnitSchema,
   quantity: quantitySchema,
   operatingHours: z.string().regex(/^\d+(\.\d+)?$/).optional(),
+  startTime: time24Schema.optional(),
+  endTime: time24Schema.optional(),
+  endDate: businessDateSchema.optional(),
+  endsNextDay: z.boolean().optional(),
+  startDateTime: offsetDatetimeSchema.optional(),
+  endDateTime: offsetDatetimeSchema.optional(),
+  totalMinutes: z.number().int().positive().optional(),
   reason: z.string().optional(),
 });
 export const workLineSchema = z
@@ -69,6 +78,9 @@ export const jobServiceSummarySchema = z.object({
   name: z.string(),
   unit: pricingUnitSchema,
   defaultRatePaise: moneyPaiseSchema,
+  supportedUnits: z.array(pricingUnitSchema).min(1).optional(),
+  acreRatePaise: moneyPaiseSchema.optional(),
+  hourlyRatePaise: moneyPaiseSchema.optional(),
   equipmentIds: z.array(idSchema),
 });
 export type JobFarmerSummary = z.infer<typeof jobFarmerSummarySchema>;
@@ -92,6 +104,8 @@ export const jobSchema = jobDetails.extend({
   lines: z.array(jobLineSchema),
   totalPaise: moneyPaiseSchema,
   invoiceId: idSchema.nullable(),
+  invoiceNumber: z.string().optional(),
+  updatedFarmerPendingPaise: moneyPaiseSchema.optional(),
   completedAt: timestampSchema.optional(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,

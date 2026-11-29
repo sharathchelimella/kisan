@@ -1,35 +1,135 @@
 import mongoose, { isValidObjectId } from "mongoose";
 import { invoiceSchema, type Invoice } from "@kisan/contracts";
+import {
+  computeInvoiceLineBalances,
+  type WorkPaymentRecordInput,
+} from "@kisan/domain";
 import { Business } from "../models/Business.model";
 import { FarmerModel } from "../models/Farmer.model";
 import { User } from "../models/User.model";
 import { JobModel } from "../models/Job.model";
 import { InvoiceModel } from "../models/Invoice.model";
+import { ReceiptModel } from "../models/Receipt.model";
 import { InvoiceConflict, type InvoiceRepository } from "./invoice.service";
 
-function dto(value: unknown): Invoice {
+function dto(
+  value: unknown,
+  linePayments?: WorkPaymentRecordInput[],
+): Invoice {
   const record = value as Record<string, unknown> & {
     _id: { toString(): string };
     jobId: { toString(): string };
     farmerId?: { toString(): string };
+    lifecycle: "ISSUED" | "VOID";
+    totalPaise: number;
+    paidPaise: number;
+    duePaise: number;
     issuedAt: Date;
+    adjustmentPaise?: number | null;
+    adjustmentReason?: string | null;
+    voidReason?: string | null;
     lines: {
+      lineId?: string;
       serviceId: { toString(): string };
       equipmentIds?: { toString(): string }[];
+      amountPaise: number;
     }[];
   };
+  const computed = linePayments
+    ? computeInvoiceLineBalances(
+        {
+          lifecycle: record.lifecycle,
+          totalPaise: record.totalPaise,
+          adjustmentPaise: record.adjustmentPaise ?? 0,
+          paidPaise: record.paidPaise,
+          duePaise: record.duePaise,
+          lines: record.lines.map((l, idx) => ({
+            lineId: l.lineId ?? String(idx),
+            amountPaise: l.amountPaise,
+          })),
+        },
+        linePayments,
+      )
+    : null;
   return invoiceSchema.parse({
     ...record,
     id: record._id.toString(),
     jobId: record.jobId.toString(),
     farmerId: record.farmerId?.toString(),
     issuedAt: record.issuedAt.toISOString(),
-    lines: record.lines.map((line) => ({
-      ...line,
-      serviceId: line.serviceId.toString(),
-      equipmentIds: line.equipmentIds?.map((id) => id.toString()) ?? [],
-    })),
+    adjustmentPaise: record.adjustmentPaise ?? undefined,
+    adjustmentReason: record.adjustmentReason ?? undefined,
+    voidReason: record.voidReason ?? undefined,
+    lines: record.lines.map((line, idx) => {
+      const lineBal = computed?.lines[idx];
+      return {
+        ...line,
+        serviceId: line.serviceId.toString(),
+        equipmentIds: line.equipmentIds?.map((id) => id.toString()) ?? [],
+        operatingHours: (line as { operatingHours?: string | null }).operatingHours ?? undefined,
+        startTime: (line as { startTime?: string | null }).startTime ?? undefined,
+        endTime: (line as { endTime?: string | null }).endTime ?? undefined,
+        endDate: (line as { endDate?: string | null }).endDate ?? undefined,
+        endsNextDay: (line as { endsNextDay?: boolean | null }).endsNextDay ?? undefined,
+        totalMinutes: (line as { totalMinutes?: number | null }).totalMinutes ?? undefined,
+        ...(lineBal && {
+          paidPaise: lineBal.paidPaise,
+          duePaise: lineBal.duePaise,
+          status: lineBal.status,
+        }),
+      };
+    }),
   });
+}
+
+async function loadReceiptRecordsByInvoice(
+  businessId: string,
+  invoiceIds: unknown[],
+): Promise<Map<string, WorkPaymentRecordInput[]>> {
+  const byInv = new Map<string, WorkPaymentRecordInput[]>();
+  if (!invoiceIds.length) return byInv;
+  const receipts = await ReceiptModel.find({
+    businessId,
+    $or: [
+      { invoiceId: { $in: invoiceIds } },
+      { "allocations.invoiceId": { $in: invoiceIds } },
+    ],
+  }).lean();
+  const idSet = new Set(invoiceIds.map((id) => String(id)));
+  for (const r of receipts) {
+    const allocs = r.allocations?.length
+      ? r.allocations
+      : r.invoiceId
+        ? [
+            {
+              invoiceId: r.invoiceId,
+              amountPaise: r.amountPaise,
+              lineId: undefined as string | undefined,
+              serviceName: undefined as string | undefined,
+            },
+          ]
+        : [];
+    for (const a of allocs) {
+      const invId = a.invoiceId.toString();
+      if (!idSet.has(invId)) continue;
+      const list = byInv.get(invId) ?? [];
+      list.push({
+        receiptId: r._id.toString(),
+        reference: r.reference ?? undefined,
+        paymentDate: r.paymentDate,
+        createdAt: r.createdAt.toISOString(),
+        method: r.method as WorkPaymentRecordInput["method"],
+        amountPaise: a.amountPaise,
+        lineId: a.lineId ?? undefined,
+        serviceName: a.serviceName ?? undefined,
+        status: r.status as WorkPaymentRecordInput["status"],
+        note: r.note ?? undefined,
+        reversalReason: r.reversalReason ?? undefined,
+      });
+      byInv.set(invId, list);
+    }
+  }
+  return byInv;
 }
 function literal(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -83,6 +183,14 @@ export const mongoInvoices: InvoiceRepository = {
         serviceNameSnapshot: line.serviceNameSnapshot,
         unit: line.unit as Invoice["lines"][number]["unit"],
         quantity: line.quantity,
+        ...(line.operatingHours != null && {
+          operatingHours: line.operatingHours,
+        }),
+        ...(line.startTime != null && { startTime: line.startTime }),
+        ...(line.endTime != null && { endTime: line.endTime }),
+        ...(line.endDate != null && { endDate: line.endDate }),
+        ...(line.endsNextDay != null && { endsNextDay: line.endsNextDay }),
+        ...(line.totalMinutes != null && { totalMinutes: line.totalMinutes }),
         defaultRateSnapshotPaise: line.defaultRateSnapshotPaise,
         ...(line.agreedRatePaise != null && {
           agreedRatePaise: line.agreedRatePaise,
@@ -144,6 +252,18 @@ export const mongoInvoices: InvoiceRepository = {
                 serviceName: line.serviceNameSnapshot,
                 unit: line.unit,
                 quantity: line.quantity,
+                ...(line.operatingHours != null && {
+                  operatingHours: line.operatingHours,
+                }),
+                ...(line.startTime != null && { startTime: line.startTime }),
+                ...(line.endTime != null && { endTime: line.endTime }),
+                ...(line.endDate != null && { endDate: line.endDate }),
+                ...(line.endsNextDay != null && {
+                  endsNextDay: line.endsNextDay,
+                }),
+                ...(line.totalMinutes != null && {
+                  totalMinutes: line.totalMinutes,
+                }),
                 ratePaise:
                   line.agreedRatePaise ?? line.defaultRateSnapshotPaise,
                 amountPaise: line.totalPaise,
@@ -177,9 +297,29 @@ export const mongoInvoices: InvoiceRepository = {
     }
   },
   async list(businessId, query) {
-    const filter: Record<string, unknown> = {
+    if (query.farmerId && !isValidObjectId(query.farmerId)) {
+      return {
+        items: [],
+        total: 0,
+        page: query.page,
+        pageSize: query.pageSize,
+        counts: { all: 0, paid: 0, pending: 0, partial: 0 },
+      };
+    }
+    const baseFilter: Record<string, unknown> = {
       businessId,
-      ...(query.status && { status: query.status }),
+      ...(query.farmerId && { farmerId: query.farmerId }),
+      ...(query.village &&
+        query.village !== "ALL" && {
+          "farmerSnapshot.village": {
+            $regex: literal(query.village),
+            $options: "i",
+          },
+        }),
+      ...(query.machinery &&
+        query.machinery !== "ALL" && {
+          "lines.serviceName": { $regex: literal(query.machinery), $options: "i" },
+        }),
       ...(query.from || query.to
         ? {
             workDate: {
@@ -194,39 +334,139 @@ export const mongoInvoices: InvoiceRepository = {
           {
             "farmerSnapshot.name": { $regex: literal(query.q), $options: "i" },
           },
+          {
+            "farmerSnapshot.village": {
+              $regex: literal(query.q),
+              $options: "i",
+            },
+          },
         ],
       }),
     };
-    const [items, total] = await Promise.all([
-      InvoiceModel.find(filter)
-        .sort({ sequence: -1 })
-        .skip((query.page - 1) * query.pageSize)
-        .limit(query.pageSize)
-        .lean(),
-      InvoiceModel.countDocuments(filter),
-    ]);
+    const effectiveStatus =
+      query.tab === "PAID"
+        ? "PAID"
+        : query.tab === "PENDING"
+          ? "UNPAID"
+          : query.tab === "PARTIAL"
+            ? "PARTIAL"
+            : query.status;
+    const filter: Record<string, unknown> = {
+      ...baseFilter,
+      ...(effectiveStatus && { status: effectiveStatus }),
+    };
+    const [items, total, allCount, paidCount, unpaidCount, partialCount] =
+      await Promise.all([
+        InvoiceModel.find(filter)
+          .sort({ sequence: -1 })
+          .skip((query.page - 1) * query.pageSize)
+          .limit(query.pageSize)
+          .lean(),
+        InvoiceModel.countDocuments(filter),
+        InvoiceModel.countDocuments(baseFilter),
+        InvoiceModel.countDocuments({ ...baseFilter, status: "PAID" }),
+        InvoiceModel.countDocuments({ ...baseFilter, status: "UNPAID" }),
+        InvoiceModel.countDocuments({ ...baseFilter, status: "PARTIAL" }),
+      ]);
+    const receiptsMap = await loadReceiptRecordsByInvoice(
+      businessId,
+      items.map((item) => item._id),
+    );
     return {
-      items: items.map(dto),
+      items: items.map((item) =>
+        dto(item, receiptsMap.get(item._id.toString()) ?? []),
+      ),
       total,
       page: query.page,
       pageSize: query.pageSize,
+      counts: {
+        all: allCount,
+        paid: paidCount,
+        pending: unpaidCount,
+        partial: partialCount,
+      },
     };
   },
   async get(businessId, id) {
     if (!isValidObjectId(id)) return null;
     const value = await InvoiceModel.findOne({ businessId, _id: id }).lean();
-    return value ? dto(value) : null;
+    if (!value) return null;
+    const receiptsMap = await loadReceiptRecordsByInvoice(businessId, [
+      value._id,
+    ]);
+    return dto(value, receiptsMap.get(value._id.toString()) ?? []);
   },
   async void(businessId, id, reason) {
     if (!isValidObjectId(id)) return null;
-    const value = await InvoiceModel.findOneAndUpdate(
-      { businessId, _id: id, lifecycle: "ISSUED", paidPaise: 0 },
-      {
-        $set: { lifecycle: "VOID", status: "VOID", voidReason: reason },
-        $inc: { version: 1 },
-      },
-      { new: true },
-    ).lean();
-    return value ? dto(value) : null;
+    const session = await mongoose.startSession();
+    try {
+      let result: Invoice | null = null;
+      await session.withTransaction(async () => {
+        const value = await InvoiceModel.findOneAndUpdate(
+          { businessId, _id: id, lifecycle: "ISSUED", paidPaise: 0 },
+          {
+            $set: {
+              lifecycle: "VOID",
+              status: "VOID",
+              duePaise: 0,
+              voidReason: reason,
+            },
+            $inc: { version: 1 },
+          },
+          { new: true, session },
+        ).lean();
+        if (!value) return;
+        await JobModel.updateOne(
+          { businessId, _id: value.jobId, state: { $ne: "CANCELLED" } },
+          { $set: { state: "CANCELLED" } },
+          { session },
+        );
+        result = dto(value);
+      });
+      return result;
+    } finally {
+      await session.endSession();
+    }
+  },
+  async adjust(businessId, id, amountPaise, reason) {
+    if (!isValidObjectId(id) || amountPaise <= 0) return null;
+    const session = await mongoose.startSession();
+    try {
+      let result: Invoice | null = null;
+      await session.withTransaction(async () => {
+        const value = await InvoiceModel.findOneAndUpdate(
+          {
+            businessId,
+            _id: id,
+            lifecycle: "ISSUED",
+            duePaise: { $gte: amountPaise },
+          },
+          [
+            {
+              $set: {
+                adjustmentPaise: {
+                  $add: [{ $ifNull: ["$adjustmentPaise", 0] }, amountPaise],
+                },
+                adjustmentReason: reason,
+                duePaise: { $subtract: ["$duePaise", amountPaise] },
+                version: { $add: ["$version", 1] },
+                status: {
+                  $cond: [
+                    { $eq: ["$duePaise", amountPaise] },
+                    "PAID",
+                    { $cond: [{ $gt: ["$paidPaise", 0] }, "PARTIAL", "UNPAID"] },
+                  ],
+                },
+              },
+            },
+          ],
+          { new: true, session },
+        ).lean();
+        if (value) result = dto(value);
+      });
+      return result;
+    } finally {
+      await session.endSession();
+    }
   },
 };

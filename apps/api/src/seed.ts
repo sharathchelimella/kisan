@@ -6,6 +6,7 @@ import { FarmerModel } from "./models/Farmer.model";
 import { EquipmentModel } from "./models/Equipment.model";
 import { ServiceModel } from "./models/Service.model";
 import { JobModel } from "./models/Job.model";
+import { AllocationModel } from "./models/Allocation.model";
 import { InvoiceModel } from "./models/Invoice.model";
 import { ReceiptModel } from "./models/Receipt.model";
 import { hashPassword } from "./services/auth.crypto";
@@ -90,17 +91,66 @@ export async function seedDemoData() {
 
   // 2. Clean up previous demo records for this business
   console.log("Cleaning up prior demo data for business:", businessId.toString());
+  const demoReceipts = await ReceiptModel.find({ businessId, note: /DEMO_DATA/ })
+    .select("_id")
+    .lean();
   await Promise.all([
     FarmerModel.deleteMany({ businessId, notes: /DEMO_DATA/ }),
     EquipmentModel.deleteMany({ businessId, serialOrRegistration: /DEMO/ }),
     ServiceModel.deleteMany({ businessId, name: /\[DEMO\]/ }),
     JobModel.deleteMany({ businessId, notes: /DEMO_DATA/ }),
-    InvoiceModel.deleteMany({ businessId, invoiceNumber: /^KMM-DEMO-/ }),
+    InvoiceModel.deleteMany({
+      businessId,
+      invoiceNumber: /^(KMM-DEMO-|KMM-HIST-)/,
+    }),
+    AllocationModel.deleteMany({
+      businessId,
+      receiptId: { $in: demoReceipts.map((r) => r._id) },
+    }),
     ReceiptModel.deleteMany({ businessId, note: /DEMO_DATA/ }),
   ]);
 
   // 3. Create 10 Machinery Assets
   console.log("Seeding 10 machinery assets across 5 categories...");
+  const nowDate = new Date();
+  const availabilityRecords: { from: string; to: string; hours: number }[] = [];
+  for (let offset = 0; offset < 6; offset += 1) {
+    const mStart = new Date(
+      Date.UTC(nowDate.getFullYear(), nowDate.getMonth() - offset, 1),
+    );
+    const mEnd = new Date(
+      Date.UTC(nowDate.getFullYear(), nowDate.getMonth() - offset + 1, 0),
+    );
+    availabilityRecords.push({
+      from: mStart.toISOString().slice(0, 10),
+      to: mEnd.toISOString().slice(0, 10),
+      hours: 180,
+    });
+  }
+  const mtdFrom = new Date(
+    Date.UTC(nowDate.getFullYear(), nowDate.getMonth(), 1),
+  )
+    .toISOString()
+    .slice(0, 10);
+  const mtdTo = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(nowDate);
+  if (mtdTo !== availabilityRecords[0]?.to) {
+    const totalDays = new Date(
+      nowDate.getFullYear(),
+      nowDate.getMonth() + 1,
+      0,
+    ).getDate();
+    availabilityRecords.push({
+      from: mtdFrom,
+      to: mtdTo,
+      hours: Math.max(8, Math.round((180 * nowDate.getDate()) / totalDays)),
+    });
+  }
+
   const equipmentSpecs = [
     { name: "Mahindra 575 DI (45 HP)", kind: "TRACTOR", icon: "tractor", reg: "DEMO-TS-19-TR-1001" },
     { name: "John Deere 5050 D (50 HP)", kind: "TRACTOR", icon: "tractor", reg: "DEMO-TS-19-TR-1002" },
@@ -122,10 +172,11 @@ export async function seedDemoData() {
       displayIcon: e.icon,
       serialOrRegistration: e.reg,
       active: true,
+      status: "ACTIVE",
+      availabilityRecords,
     })),
   );
 
-  const eqMap = new Map(createdEquipment.map((e) => [e.kind, e._id]));
   const tractorId = createdEquipment[0]._id;
   const rotavatorId = createdEquipment[2]._id;
   const trailerId = createdEquipment[4]._id;
@@ -136,10 +187,10 @@ export async function seedDemoData() {
   // 4. Create 5 Services
   console.log("Seeding 5 standard services...");
   const serviceSpecs = [
-    { name: "[DEMO] Tractor / Ploughing", unit: "ACRE" as const, rate: 160000, eq: [tractorId, ploughId] },
-    { name: "[DEMO] Rotavator Till & Level", unit: "ACRE" as const, rate: 145000, eq: [tractorId, rotavatorId] },
+    { name: "[DEMO] Tractor / Ploughing", unit: "ACRE" as const, rate: 160000, supportedUnits: ["ACRE", "HOUR"] as const, hourlyRatePaise: 85000, eq: [tractorId, ploughId] },
+    { name: "[DEMO] Rotavator Till & Level", unit: "ACRE" as const, rate: 145000, supportedUnits: ["ACRE", "HOUR"] as const, hourlyRatePaise: 80000, eq: [tractorId, rotavatorId] },
     { name: "[DEMO] Trailer / Mud Transport", unit: "TRIP" as const, rate: 120000, eq: [tractorId, trailerId] },
-    { name: "[DEMO] Cultivator Weeding", unit: "ACRE" as const, rate: 110000, eq: [tractorId, cultivatorId] },
+    { name: "[DEMO] Cultivator Weeding", unit: "ACRE" as const, rate: 110000, supportedUnits: ["ACRE", "HOUR"] as const, hourlyRatePaise: 75000, eq: [tractorId, cultivatorId] },
     { name: "[DEMO] Multi-crop Threshing", unit: "HOUR" as const, rate: 180000, eq: [thresherId] },
   ];
 
@@ -149,6 +200,8 @@ export async function seedDemoData() {
       name: s.name,
       unit: s.unit,
       defaultRatePaise: s.rate,
+      ...("supportedUnits" in s && s.supportedUnits ? { supportedUnits: [...s.supportedUnits] } : {}),
+      ...("hourlyRatePaise" in s && s.hourlyRatePaise != null ? { hourlyRatePaise: s.hourlyRatePaise } : {}),
       equipmentIds: s.eq,
       active: true,
       rateHistory: [],
@@ -234,16 +287,142 @@ export async function seedDemoData() {
   }
 
   // Generate Month 6 (Current reporting period)
+  // Reserve createdFarmers[0] (Ramesh Reddy) as the Section 15 exact Khata fixture farmer:
+  // 5 completed works (4A Rotavator ₹6,000 + 3A Plough ₹3,600 + 5A Cultivator ₹5,000 +
+  // 3T Trailer ₹6,000 + 2A Rotavator ₹3,000) = ₹23,600 (14 acres, 3 trips);
+  // 5 payments = ₹14,000; Pending = ₹9,600; 0 unbilled work.
+  const fixtureSpecs = [
+    { serviceIdx: 1, unit: "ACRE" as const, qty: "4", rate: 150000, amount: 600000, dayOffset: 20, label: "Rotavator" },
+    { serviceIdx: 0, unit: "ACRE" as const, qty: "3", rate: 120000, amount: 360000, dayOffset: 22, label: "Ploughing" },
+    { serviceIdx: 3, unit: "ACRE" as const, qty: "5", rate: 100000, amount: 500000, dayOffset: 24, label: "Cultivator" },
+    { serviceIdx: 2, unit: "TRIP" as const, qty: "3", rate: 200000, amount: 600000, dayOffset: 26, label: "Mud Transport" },
+    { serviceIdx: 1, unit: "ACRE" as const, qty: "2", rate: 150000, amount: 300000, dayOffset: 28, label: "Rotavator" },
+  ];
+
   const month6WorksConfig = [
-    { serviceIdx: 0, count: 42, targetPaise: 19200000, name: "Ploughing" },
-    { serviceIdx: 1, count: 28, targetPaise: 11600000, name: "Rotavator" },
-    { serviceIdx: 2, count: 24, targetPaise: 8800000, name: "Mud Transport" },
-    { serviceIdx: 3, count: 18, targetPaise: 5600000, name: "Cultivator" },
+    { serviceIdx: 0, count: 41, targetPaise: 18840000, name: "Ploughing" },
+    { serviceIdx: 1, count: 26, targetPaise: 10700000, name: "Rotavator" },
+    { serviceIdx: 2, count: 23, targetPaise: 8200000, name: "Mud Transport" },
+    { serviceIdx: 3, count: 17, targetPaise: 5100000, name: "Cultivator" },
     { serviceIdx: 4, count: 12, targetPaise: 3300000, name: "Others" },
   ];
 
   let seq = 1;
   const activeFarmersSet = new Set<string>();
+  const fixtureFarmer = createdFarmers[0];
+  activeFarmersSet.add(fixtureFarmer._id.toString());
+  const fixtureInvoices: InstanceType<typeof InvoiceModel>[] = [];
+
+  for (let fi = 0; fi < fixtureSpecs.length; fi++) {
+    const spec = fixtureSpecs[fi];
+    const srv = createdServices[spec.serviceIdx];
+    const workDate = toDateStr(year, month, Math.min(spec.dayOffset, 28));
+    const job = await JobModel.create({
+      businessId,
+      farmerId: fixtureFarmer._id,
+      workDate,
+      village: fixtureFarmer.village,
+      fieldLocation: `Plot #${fi + 1}, Fixture Field`,
+      notes: `DEMO_DATA fixture ${spec.label}`,
+      state: "BILLED",
+      lines: [
+        {
+          lineId: `line-${seq}`,
+          serviceId: srv._id,
+          serviceNameSnapshot: srv.name,
+          equipmentIds: srv.equipmentIds,
+          unit: spec.unit,
+          quantity: spec.qty,
+          operatingHours: "3.0",
+          pricingMode: "CUSTOM_RATE",
+          defaultRateSnapshotPaise: srv.defaultRatePaise,
+          agreedRatePaise: spec.rate,
+          totalPaise: spec.amount,
+        },
+      ],
+      totalPaise: spec.amount,
+      completedAt: new Date(`${workDate}T12:00:00Z`),
+      createdBy: userId,
+    });
+    const invNum = `KMM-DEMO-${String(seq).padStart(4, "0")}`;
+    const invoice = await InvoiceModel.create({
+      businessId,
+      jobId: job._id,
+      farmerId: fixtureFarmer._id,
+      invoiceNumber: invNum,
+      sequence: seq,
+      lifecycle: "ISSUED",
+      issuedAt: new Date(`${workDate}T14:00:00Z`),
+      workDate,
+      farmerSnapshot: { name: fixtureFarmer.name, mobile: fixtureFarmer.mobile, village: fixtureFarmer.village },
+      ownerSnapshot: { name: "Ramesh Reddy", phone: "9848012345", address: "Mancherial" },
+      lines: [
+        {
+          lineId: `line-${seq}`,
+          serviceId: srv._id,
+          equipmentIds: srv.equipmentIds,
+          serviceName: srv.name,
+          unit: spec.unit,
+          quantity: spec.qty,
+          ratePaise: spec.rate,
+          amountPaise: spec.amount,
+        },
+      ],
+      totalPaise: spec.amount,
+      adjustmentPaise: 0,
+      paidPaise: 0,
+      duePaise: spec.amount,
+      status: "UNPAID",
+    });
+    job.invoiceId = invoice._id;
+    await job.save();
+    fixtureInvoices.push(invoice);
+    seq++;
+  }
+
+  // 5 payments totaling ₹14,000 for fixture farmer -> ₹9,600 pending
+  const fixturePayPlan = [
+    { invIdx: 0, amount: 400000, method: "UPI" as const, day: 21 },
+    { invIdx: 0, amount: 200000, method: "CASH" as const, day: 22 },
+    { invIdx: 1, amount: 360000, method: "BANK" as const, day: 24 },
+    { invIdx: 2, amount: 240000, method: "UPI" as const, day: 26 },
+    { invIdx: 3, amount: 200000, method: "CASH" as const, day: 28 },
+  ];
+  for (let pi = 0; pi < fixturePayPlan.length; pi++) {
+    const p = fixturePayPlan[pi];
+    const targetInv = fixtureInvoices[p.invIdx];
+    targetInv.paidPaise += p.amount;
+    targetInv.duePaise -= p.amount;
+    targetInv.status = targetInv.duePaise === 0 ? "PAID" : "PARTIAL";
+    await targetInv.save();
+    const rec = await ReceiptModel.create({
+      businessId,
+      invoiceId: targetInv._id,
+      farmerId: fixtureFarmer._id,
+      amountPaise: p.amount,
+      method: p.method,
+      paymentDate: toDateStr(year, month, p.day),
+      note: "DEMO_DATA fixture payment",
+      reference: `REC-FIX-${String(pi + 1).padStart(3, "0")}`,
+      allocations: [
+        {
+          invoiceId: targetInv._id,
+          invoiceNumber: targetInv.invoiceNumber,
+          amountPaise: p.amount,
+        },
+      ],
+      status: "POSTED",
+      idempotencyKey: `idemp-fixture-${pi + 1}`,
+      requestFingerprint: `fp-fixture-${pi + 1}`,
+      createdBy: userId,
+    });
+    await AllocationModel.create({
+      businessId,
+      invoiceId: targetInv._id,
+      receiptId: rec._id,
+      amountPaise: p.amount,
+    });
+  }
 
   for (const group of month6WorksConfig) {
     const srv = createdServices[group.serviceIdx];
@@ -255,8 +434,8 @@ export async function seedDemoData() {
       const amountPaise = isLast ? remainingPaise : baseAmount;
       remainingPaise -= amountPaise;
 
-      // Pick from the first 87 farmers to guarantee exactly 87 active farmers
-      const farmerIdx = (seq * 7) % 87;
+      // Pick from farmers 1..86 to keep total active farmers = 87 while preserving fixture farmer
+      const farmerIdx = 1 + ((seq * 7) % 86);
       const farmer = createdFarmers[farmerIdx];
       activeFarmersSet.add(farmer._id.toString());
 
@@ -279,6 +458,7 @@ export async function seedDemoData() {
             equipmentIds: srv.equipmentIds,
             unit: srv.unit,
             quantity: "1.0",
+            operatingHours: ((c % 3) + 1.5).toFixed(1),
             pricingMode: "DEFAULT_RATE",
             defaultRateSnapshotPaise: amountPaise,
             totalPaise: amountPaise,
@@ -314,6 +494,7 @@ export async function seedDemoData() {
           },
         ],
         totalPaise: amountPaise,
+        adjustmentPaise: 0,
         paidPaise: 0,
         duePaise: amountPaise,
         status: "UNPAID",
@@ -328,10 +509,13 @@ export async function seedDemoData() {
 
   console.log(`Active farmers generated in current reporting month: ${activeFarmersSet.size}`);
 
-  // Reconcile payments for Month 6 to reach exactly ₹3,72,000 collected & ₹1,13,000 pending!
-  // Target: 37,200,000 paise collected out of 48,500,000 paise total.
-  const invoices = await InvoiceModel.find({ businessId, invoiceNumber: /^KMM-DEMO-/ }).sort({ issuedAt: 1 });
-  let neededCollection = 37200000;
+  // Reconcile payments for Month 6 to reach exactly ₹3,72,000 collected (14,000 fixture + 3,58,000 remaining)
+  const invoices = await InvoiceModel.find({
+    businessId,
+    invoiceNumber: /^KMM-DEMO-/,
+    farmerId: { $ne: fixtureFarmer._id },
+  }).sort({ issuedAt: 1 });
+  let neededCollection = 35800000;
 
   for (let i = 0; i < invoices.length && neededCollection > 0; i++) {
     const inv = invoices[i];
@@ -349,7 +533,7 @@ export async function seedDemoData() {
       const payDay = Math.min(28, invDay + ((i % 4) + 3));
       const payDate = toDateStr(year, month, payDay);
 
-      await ReceiptModel.create({
+      const receipt = await ReceiptModel.create({
         businessId,
         invoiceId: inv._id,
         farmerId: inv.farmerId,
@@ -358,10 +542,23 @@ export async function seedDemoData() {
         paymentDate: payDate,
         note: "DEMO_DATA settled via app",
         reference: `REC-DEMO-${String(i + 1).padStart(4, "0")}`,
+        allocations: [
+          {
+            invoiceId: inv._id,
+            invoiceNumber: inv.invoiceNumber,
+            amountPaise: payAmount,
+          },
+        ],
         status: "POSTED",
         idempotencyKey: `idemp-demo-${i + 1}`,
         requestFingerprint: `fp-demo-${i + 1}`,
         createdBy: userId,
+      });
+      await AllocationModel.create({
+        businessId,
+        invoiceId: inv._id,
+        receiptId: receipt._id,
+        amountPaise: payAmount,
       });
     }
   }
@@ -416,6 +613,7 @@ export async function seedDemoData() {
             equipmentIds: srv.equipmentIds,
             unit: srv.unit,
             quantity: "1.0",
+            operatingHours: ((j % 3) + 1.5).toFixed(1),
             pricingMode: "DEFAULT_RATE",
             defaultRateSnapshotPaise: jobAmount,
             totalPaise: jobAmount,
@@ -454,6 +652,7 @@ export async function seedDemoData() {
           },
         ],
         totalPaise: jobAmount,
+        adjustmentPaise: 0,
         paidPaise: payAmount,
         duePaise: jobAmount - payAmount,
         status: payAmount === jobAmount ? "PAID" : payAmount > 0 ? "PARTIAL" : "UNPAID",
@@ -463,7 +662,7 @@ export async function seedDemoData() {
       await job.save();
 
       if (payAmount > 0) {
-        await ReceiptModel.create({
+        const histReceipt = await ReceiptModel.create({
           businessId,
           invoiceId: invoice._id,
           farmerId: farmer._id,
@@ -472,10 +671,23 @@ export async function seedDemoData() {
           paymentDate: wDate,
           note: "DEMO_DATA historical payment",
           reference: `REC-HIST-${pm.offset}-${j + 1}`,
+          allocations: [
+            {
+              invoiceId: invoice._id,
+              invoiceNumber: invNum,
+              amountPaise: payAmount,
+            },
+          ],
           status: "POSTED",
           idempotencyKey: `idemp-hist-${pm.offset}-${j + 1}`,
           requestFingerprint: `fp-hist-${pm.offset}-${j + 1}`,
           createdBy: userId,
+        });
+        await AllocationModel.create({
+          businessId,
+          invoiceId: invoice._id,
+          receiptId: histReceipt._id,
+          amountPaise: payAmount,
         });
       }
     }

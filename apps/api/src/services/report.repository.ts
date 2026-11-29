@@ -1,71 +1,77 @@
-import { JobModel } from "../models/Job.model";
-import { InvoiceModel } from "../models/Invoice.model";
-import { ReceiptModel } from "../models/Receipt.model";
-import { EquipmentModel } from "../models/Equipment.model";
+import { istDateString } from "@kisan/domain";
 import type { ReportReadRepository } from "./report.service";
+import { loadBusinessAnalyticsSource } from "./business-analytics";
 
 export const mongoReports: ReportReadRepository = {
   async read(businessId, query) {
-    const [jobs, invoices, receipts, equipment] = await Promise.all([
-      JobModel.find({
-        businessId,
-        state: { $in: ["COMPLETED", "BILLED"] },
-        workDate: { $gte: query.from, $lte: query.to },
-        ...(query.farmerId && { farmerId: query.farmerId }),
-      }).lean(),
-      InvoiceModel.find({
-        businessId,
-        issuedAt: { $lte: new Date(`${query.asOf}T18:29:59.999Z`) },
-        ...(query.farmerId && { farmerId: query.farmerId }),
-      }).lean(),
-      ReceiptModel.find({
-        businessId,
-        $or: [
-          { paymentDate: { $gte: query.from, $lte: query.to } },
-          { paymentDate: { $lte: query.asOf } },
-        ],
-        ...(query.farmerId && { farmerId: query.farmerId }),
-      }).lean(),
-      EquipmentModel.find({ businessId }).select("name").lean(),
-    ]);
+    const source = await loadBusinessAnalyticsSource(businessId, {
+      ...(query.farmerId && { farmerId: query.farmerId }),
+      jobFrom: query.from,
+      jobTo: query.to,
+    });
     return {
-      jobs: jobs.map((job) => ({
-        id: job._id.toString(),
-        farmerId: job.farmerId.toString(),
+      jobs: source.jobs.map((job) => ({
+        id: job.id,
+        farmerId: job.farmerId,
         workDate: job.workDate,
+        village: job.village,
+        state: job.state,
+        invoiceId: job.invoiceId,
         lines: job.lines.map((line) => ({
-          serviceId: line.serviceId.toString(),
+          serviceId: line.serviceId,
           serviceName: line.serviceNameSnapshot,
           amountPaise: line.totalPaise,
-          equipmentIds: line.equipmentIds.map((id) => id.toString()),
+          equipmentIds: line.equipmentIds,
+          operatingHours: line.operatingHours,
+          unit: line.unit,
+          quantity: line.quantity,
         })),
       })),
-      invoices: invoices.map((invoice) => ({
-        id: invoice._id.toString(),
-        farmerId: invoice.farmerId?.toString() ?? "",
-        issuedDate: invoice.issuedAt.toISOString().slice(0, 10),
-        lifecycle: invoice.lifecycle as "ISSUED" | "VOID",
-        totalPaise: invoice.totalPaise,
-        lines: invoice.lines.map((line) => ({
-          serviceId: line.serviceId?.toString() ?? "",
-          serviceName: line.serviceName ?? "",
-          amountPaise: line.amountPaise ?? 0,
-          equipmentIds: line.equipmentIds?.map((id) => id.toString()) ?? [],
+      invoices: source.invoices
+        .filter((invoice) => istDateString(invoice.issuedAt) <= query.asOf)
+        .map((invoice) => ({
+          id: invoice.id,
+          farmerId: invoice.farmerId ?? "",
+          issuedDate: istDateString(invoice.issuedAt),
+          village: invoice.farmerSnapshot.village,
+          lifecycle: invoice.lifecycle,
+          totalPaise: invoice.totalPaise,
+          ...(invoice.adjustmentPaise && {
+            adjustmentPaise: invoice.adjustmentPaise,
+          }),
+          lines: invoice.lines.map((line) => ({
+            ...(line.lineId && { lineId: line.lineId }),
+            serviceId: line.serviceId,
+            serviceName: line.serviceName,
+            amountPaise: line.amountPaise,
+            equipmentIds: line.equipmentIds,
+            unit: line.unit,
+            quantity: line.quantity,
+          })),
         })),
-      })),
-      receipts: receipts.map((receipt) => ({
-        id: receipt._id.toString(),
-        invoiceId: receipt.invoiceId.toString(),
-        farmerId: receipt.farmerId.toString(),
+      receipts: source.receipts.map((receipt) => ({
+        id: receipt.id,
+        ...(receipt.invoiceId && { invoiceId: receipt.invoiceId }),
+        ...(receipt.allocations && { allocations: receipt.allocations }),
+        farmerId: receipt.farmerId,
         paymentDate: receipt.paymentDate,
-        createdDate: receipt.createdAt.toISOString().slice(0, 10),
+        createdDate: istDateString(receipt.createdAt),
         amountPaise: receipt.amountPaise,
-        method: receipt.method as "CASH" | "UPI" | "BANK" | "OTHER",
-        status: receipt.status as "POSTED" | "REVERSED",
-        reversedDate: receipt.reversedAt?.toISOString().slice(0, 10),
+        method: receipt.method,
+        status: receipt.status,
+        reversedDate: receipt.reversedAt
+          ? istDateString(receipt.reversedAt)
+          : undefined,
       })),
+      equipment: source.equipment,
       equipmentNames: Object.fromEntries(
-        equipment.map((value) => [value._id.toString(), value.name]),
+        source.equipment.map((item) => [item.id, item.name]),
+      ),
+      farmerVillages: Object.fromEntries(
+        source.farmers.map((f) => [f.id, f.village]),
+      ),
+      farmerNames: Object.fromEntries(
+        source.farmers.map((f) => [f.id, f.name]),
       ),
     };
   },

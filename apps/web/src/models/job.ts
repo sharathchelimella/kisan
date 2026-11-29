@@ -14,5 +14,5 @@ export interface JobClient {
     })[]
   >;
   services(): Promise<JobServiceSummary[]>;
-  save(input: JobInput): Promise<Job>;
+  save(input: JobInput, idempotencyKey?: string): Promise<Job>;
 }

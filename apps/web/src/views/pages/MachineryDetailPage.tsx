@@ -11,10 +11,10 @@ import {
   ShieldCheck,
   Tag,
   Gauge,
-  Calendar,
 } from "lucide-react";
-import type { Equipment, Service } from "@kisan/contracts";
+import type { Equipment, EquipmentWork, Service } from "@kisan/contracts";
 import { catalogClient } from "../../services/catalog";
+import { subscribeDataSync } from "../../services/sync";
 import { formatInr } from "../components/KpiCard";
 import { Loading } from "../components/ui";
 
@@ -23,52 +23,45 @@ export function MachineryDetailPage() {
   const navigate = useNavigate();
   const [equipment, setEquipment] = useState<Equipment | null>(null);
   const [services, setServices] = useState<Service[]>([]);
+  const [workStats, setWorkStats] = useState<EquipmentWork | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(false);
+    const load = () => {
+      setLoading(true);
+      setError(false);
 
-    Promise.all([
-      catalogClient.getEquipment(id),
-      catalogClient.services({ active: "all", page: 1, pageSize: 50 }),
-    ])
-      .then(([eq, srvList]) => {
-        if (!active) return;
-        if (eq) {
+      Promise.all([
+        catalogClient.getEquipment(id),
+        catalogClient.services({ active: "all", page: 1, pageSize: 100 }),
+        catalogClient.analytics(),
+      ])
+        .then(([eq, srvList, analytics]) => {
+          if (!active) return;
+          if (!eq) {
+            setEquipment(null);
+            setError(true);
+            return;
+          }
           setEquipment(eq);
-        } else {
-          // Fallback simulation for demo links
-          setEquipment({
-            id,
-            name: id.toLowerCase().includes("rotavator")
-              ? "Shaktiman 7ft Rotavator"
-              : id.toLowerCase().includes("trailer")
-              ? "Heavy Duty Farm Trailer"
-              : "Mahindra 575 DI (45 HP)",
-            kind: id.toLowerCase().includes("rotavator")
-              ? "ROTAVATOR"
-              : id.toLowerCase().includes("trailer")
-              ? "TROLLEY"
-              : "TRACTOR",
-            serialOrRegistration: "TS-19-TR-1001",
-            active: true,
-          });
-        }
-        setServices(srvList.items || []);
-      })
-      .catch(() => {
-        if (!active) return;
-        setError(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
+          setServices(srvList.items || []);
+          setWorkStats(analytics?.byId[eq.id] ?? null);
+        })
+        .catch(() => {
+          if (!active) return;
+          setError(true);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
+    load();
+    const unsub = subscribeDataSync(["equipment", "services", "jobs"], load);
     return () => {
       active = false;
+      unsub();
     };
   }, [id]);
 
@@ -80,15 +73,15 @@ export function MachineryDetailPage() {
     <section className="space-y-6 max-w-5xl mx-auto" aria-labelledby="machinery-detail-heading">
       {/* Breadcrumbs & Navigation */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <nav className="flex items-center gap-1.5 text-xs text-[#64748B]">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-[#64748B]">
           <Link to="/" className="hover:text-[#15803D] transition-colors">
             Dashboard
           </Link>
-          <ChevronRight size={13} />
+          <ChevronRight size={13} aria-hidden="true" />
           <Link to="/machinery" className="hover:text-[#15803D] transition-colors">
-            Machinery & Tools
+            Machinery &amp; Tools
           </Link>
-          <ChevronRight size={13} />
+          <ChevronRight size={13} aria-hidden="true" />
           <span className="font-semibold text-[#14251C]">
             {equipment?.name || "Machinery Record"}
           </span>
@@ -100,14 +93,14 @@ export function MachineryDetailPage() {
             onClick={() => navigate(-1)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E2E8E5] bg-white text-xs font-semibold text-[#64748B] hover:text-[#14251C] hover:bg-gray-50 transition-colors cursor-pointer"
           >
-            <ArrowLeft size={13} />
+            <ArrowLeft size={13} aria-hidden="true" />
             <span>Back</span>
           </button>
           <Link
             to={`/jobs/new?equipmentId=${equipment?.id || id}`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#15803D] hover:bg-[#16A34A] text-white text-xs font-semibold shadow-sm transition-all no-underline"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#15803D] hover:bg-[#16A34A] text-white text-xs font-semibold shadow-sm transition-colors no-underline"
           >
-            <Plus size={14} />
+            <Plus size={14} aria-hidden="true" />
             <span>Record Work</span>
           </Link>
         </div>
@@ -180,7 +173,7 @@ export function MachineryDetailPage() {
                   Registration / Serial
                 </span>
                 <span className="text-base font-bold text-[#14251C] tracking-tight mt-1 block font-mono">
-                  {equipment.serialOrRegistration || "TS-19-TR-1001"}
+                  {equipment.serialOrRegistration || equipment.serialNumber || "—"}
                 </span>
                 <span className="text-[11px] text-[#64748B] block mt-1">
                   Official fleet identifier
@@ -189,36 +182,39 @@ export function MachineryDetailPage() {
 
               <div className="p-4 rounded-xl bg-[#F7F9F8] border border-[#E2E8E5]">
                 <span className="text-xs font-medium text-[#64748B] block">
-                  Fleet Utilization
+                  Completed Work &amp; Hours
                 </span>
                 <div className="flex items-center gap-2 mt-1">
                   <span className="w-6 h-6 rounded-lg bg-emerald-100 text-[#15803D] flex items-center justify-center">
                     <Gauge size={14} />
                   </span>
-                  <span className="text-base font-bold text-[#15803D]">
-                    86% Optimal
+                  <span className="text-base font-bold text-[#15803D] tabular-nums">
+                    {workStats ? `${workStats.completedJobs} jobs · ${workStats.operatingHours}h` : "0 jobs"}
                   </span>
                 </div>
-                <span className="text-[11px] text-emerald-800 font-medium block mt-1">
-                  High active seasonal demand
+                <span className="text-[11px] text-emerald-800 font-medium block mt-1 tabular-nums">
+                  Work value: {formatInr(workStats?.associatedWorkPaise ?? 0)}
                 </span>
               </div>
 
               <div className="p-4 rounded-xl bg-[#F7F9F8] border border-[#E2E8E5]">
                 <span className="text-xs font-medium text-[#64748B] block">
-                  Service Readiness
+                  Equipment Status
                 </span>
                 <div className="flex items-center gap-2 mt-1">
                   <span className="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
                     <Wrench size={14} />
                   </span>
                   <span className="text-base font-bold text-[#14251C]">
-                    Good Condition
+                    {equipment.status ?? (equipment.active ? "ACTIVE" : "INACTIVE")}
                   </span>
                 </div>
-                <span className="text-[11px] text-[#64748B] block mt-1">
-                  Inspected & ready for jobs
-                </span>
+                <Link
+                  to={`/machinery?equipmentId=${encodeURIComponent(equipment.id)}`}
+                  className="text-[11px] font-semibold text-[#15803D] hover:underline block mt-1"
+                >
+                  Open full performance analytics →
+                </Link>
               </div>
             </div>
 
@@ -262,41 +258,9 @@ export function MachineryDetailPage() {
                     </div>
                   ))
                 ) : (
-                  <>
-                    <div className="p-4 rounded-xl border border-[#E2E8E5] bg-white flex items-center justify-between">
-                      <div>
-                        <span className="text-sm font-bold text-[#14251C] block">
-                          Field Ploughing & Deep Tilling
-                        </span>
-                        <span className="text-xs text-[#64748B] mt-0.5 block">
-                          Billed per acre
-                        </span>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-base font-bold text-[#15803D] block">
-                          ₹ 1,700
-                        </span>
-                        <span className="text-[11px] text-[#64748B]">/ ACRE</span>
-                      </div>
-                    </div>
-
-                    <div className="p-4 rounded-xl border border-[#E2E8E5] bg-white flex items-center justify-between">
-                      <div>
-                        <span className="text-sm font-bold text-[#14251C] block">
-                          Rotavator Fine Pulverization
-                        </span>
-                        <span className="text-xs text-[#64748B] mt-0.5 block">
-                          Billed per acre
-                        </span>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-base font-bold text-[#15803D] block">
-                          ₹ 1,450
-                        </span>
-                        <span className="text-[11px] text-[#64748B]">/ ACRE</span>
-                      </div>
-                    </div>
-                  </>
+                  <p className="text-xs text-[#64748B]">
+                    No services configured for this machinery yet.
+                  </p>
                 )}
               </div>
             </div>

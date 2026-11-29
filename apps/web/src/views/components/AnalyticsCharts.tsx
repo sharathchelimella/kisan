@@ -15,320 +15,386 @@ import {
   Bar,
   LabelList,
 } from "recharts";
-import {
-  Tractor,
-  Disc,
-  Truck,
-  Grid,
-  Calendar,
-  ArrowRight,
-} from "lucide-react";
+import { Calendar, ArrowRight } from "lucide-react";
+import { equipmentImagePath } from "@kisan/contracts";
 import { formatInr } from "./KpiCard";
-import tractorImg from "../../assets/machinery/tractor.svg";
-import rotavatorImg from "../../assets/machinery/rotavator.svg";
-import ploughImg from "../../assets/machinery/plough.svg";
+
+const formatInrAxis = (val: number) => {
+  if (val === 0) return "₹0";
+  return `₹${new Intl.NumberFormat("en-IN").format(val)}`;
+};
 
 // 1. Monthly Revenue Trend Chart (Area / Smooth Curves - Used in ReportsPage)
 export function MonthlyRevenueTrendChart({
-  data = [
-    { month: "Aug", revenuePaise: 21000000, collectedPaise: 14500000 },
-    { month: "Sep", revenuePaise: 27500000, collectedPaise: 19500000 },
-    { month: "Oct", revenuePaise: 32500000, collectedPaise: 24500000 },
-    { month: "Nov", revenuePaise: 40500000, collectedPaise: 30000000 },
-    { month: "Dec", revenuePaise: 43500000, collectedPaise: 34000000 },
-    { month: "Jan", revenuePaise: 48500000, collectedPaise: 37200000 },
-  ],
+  data = [],
+  workLabel = "Work Value",
+  collectionsLabel = "Collected",
 }: {
-  data?: Array<{ month: string; revenuePaise: number; collectedPaise: number }>;
+  data?: Array<{ month: string; workPaise: number; collectedPaise: number }>;
+  workLabel?: string;
+  collectionsLabel?: string;
 }) {
+  const formatBucketLabel = (raw: string) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      const [y, m, d] = raw.split("-").map(Number);
+      return new Intl.DateTimeFormat("en-IN", {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      }).format(new Date(Date.UTC(y, m - 1, d)));
+    }
+    return raw;
+  };
   const chartData = data.map((d) => ({
-    month: d.month,
-    revenue: Math.round(d.revenuePaise / 100),
+    month: formatBucketLabel(d.month),
+    workValue: Math.round(d.workPaise / 100),
     collected: Math.round(d.collectedPaise / 100),
   }));
 
-  const formatYAxis = (val: number) => {
-    if (val === 0) return "₹ 0";
-    return `₹ ${new Intl.NumberFormat("en-IN").format(val)}`;
-  };
-
   return (
-    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full">
+    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full min-w-0 overflow-hidden">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4">
         <h2 className="text-base md:text-lg font-bold text-[#14251C] tracking-tight">
-          Monthly Revenue Trend
+          Work Value &amp; Collections Trend
         </h2>
         <div className="flex items-center gap-4 text-xs font-semibold">
           <span className="flex items-center gap-1.5 text-[#14251C]">
             <span className="w-3.5 h-1.5 rounded-full bg-[#15803D]" />
-            Revenue
+            {workLabel}
           </span>
           <span className="flex items-center gap-1.5 text-[#64748B]">
             <span className="w-3.5 h-1.5 rounded-full bg-[#4ADE80]" />
-            Collected
+            {collectionsLabel}
           </span>
         </div>
       </div>
 
-      <div className="w-full h-[250px] md:h-[280px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
-            <defs>
-              <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#15803D" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#15803D" stopOpacity={0.0} />
-              </linearGradient>
-              <linearGradient id="colorCollected" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#4ADE80" stopOpacity={0.25} />
-                <stop offset="95%" stopColor="#4ADE80" stopOpacity={0.0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F3" />
-            <XAxis
-              dataKey="month"
-              tickLine={false}
-              axisLine={{ stroke: "#E2E8E5" }}
-              tick={{ fill: "#64748B", fontSize: 12, fontWeight: 500 }}
-              dy={6}
-            />
-            <YAxis
-              tickLine={false}
-              axisLine={false}
-              tick={{ fill: "#64748B", fontSize: 11 }}
-              tickFormatter={formatYAxis}
-              domain={[0, 600000]}
-              ticks={[0, 100000, 200000, 300000, 400000, 500000, 600000]}
-              width={85}
-            />
-            <Tooltip
-              content={({ active, payload }) => {
-                if (active && payload && payload.length) {
-                  return (
-                    <div className="bg-white rounded-xl shadow-lg border border-[#E2E8E5] p-3 text-xs space-y-1">
-                      <span className="font-bold text-[#14251C] block border-b border-[#F1F5F3] pb-1">
-                        {payload[0].payload.month}
-                      </span>
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="text-[#15803D] font-medium">Revenue:</span>
-                        <span className="font-bold text-[#14251C]">
-                          ₹ {new Intl.NumberFormat("en-IN").format(Number(payload[0].value))}
+      {chartData.length === 0 ? (
+        <div className="h-[240px] flex items-center justify-center text-xs text-[#64748B]">
+          No financial records in this reporting period.
+        </div>
+      ) : (
+        <div className="w-full h-[250px] md:h-[280px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart
+              data={chartData}
+              margin={{ top: 10, right: 12, left: 6, bottom: 0 }}
+            >
+              <defs>
+                <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#15803D" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#15803D" stopOpacity={0.0} />
+                </linearGradient>
+                <linearGradient id="colorCollected" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#4ADE80" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="#4ADE80" stopOpacity={0.0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid
+                strokeDasharray="3 3"
+                vertical={false}
+                stroke="#F1F5F3"
+              />
+              <XAxis
+                dataKey="month"
+                tickLine={false}
+                axisLine={{ stroke: "#E2E8E5" }}
+                tick={{ fill: "#64748B", fontSize: 11, fontWeight: 500 }}
+                minTickGap={24}
+                dy={6}
+              />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                tick={{ fill: "#64748B", fontSize: 11 }}
+                tickFormatter={formatInrAxis}
+                domain={[0, "auto"]}
+                width={78}
+              />
+              <Tooltip
+                content={({ active, payload }) => {
+                  if (active && payload && payload.length) {
+                    return (
+                      <div className="bg-white rounded-xl shadow-lg border border-[#E2E8E5] p-3 text-xs space-y-1">
+                        <span className="font-bold text-[#14251C] block border-b border-[#F1F5F3] pb-1">
+                          {payload[0].payload.month}
                         </span>
+                        {payload.map((entry) => (
+                          <div
+                            key={String(entry.dataKey)}
+                            className="flex items-center justify-between gap-4"
+                          >
+                            <span className="text-[#15803D] font-medium">
+                              {entry.name}:
+                            </span>
+                            <span className="font-bold text-[#14251C] tabular-nums">
+                              ₹
+                              {new Intl.NumberFormat("en-IN").format(
+                                Number(entry.value ?? 0),
+                              )}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="text-emerald-600 font-medium">Collected:</span>
-                        <span className="font-bold text-[#14251C]">
-                          ₹ {new Intl.NumberFormat("en-IN").format(Number(payload[1].value))}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                }
-                return null;
-              }}
-            />
-            <Area
-              type="monotone"
-              dataKey="revenue"
-              stroke="#15803D"
-              strokeWidth={2.5}
-              fillOpacity={1}
-              fill="url(#colorRevenue)"
-              dot={{ r: 4, fill: "#15803D", strokeWidth: 2, stroke: "#FFFFFF" }}
-              activeDot={{ r: 6, fill: "#15803D" }}
-              isAnimationActive={false}
-            />
-            <Area
-              type="monotone"
-              dataKey="collected"
-              stroke="#4ADE80"
-              strokeWidth={2}
-              fillOpacity={1}
-              fill="url(#colorCollected)"
-              dot={{ r: 3.5, fill: "#4ADE80", strokeWidth: 1.5, stroke: "#FFFFFF" }}
-              activeDot={{ r: 5, fill: "#4ADE80" }}
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
+                    );
+                  }
+                  return null;
+                }}
+              />
+              <Area
+                type="monotone"
+                dataKey="workValue"
+                name={workLabel}
+                stroke="#15803D"
+                strokeWidth={2.5}
+                fillOpacity={1}
+                fill="url(#colorRevenue)"
+                dot={{ r: 3.5, fill: "#15803D", strokeWidth: 2, stroke: "#FFFFFF" }}
+                activeDot={{ r: 5.5, fill: "#15803D" }}
+                isAnimationActive={false}
+              />
+              <Area
+                type="monotone"
+                dataKey="collected"
+                name={collectionsLabel}
+                stroke="#4ADE80"
+                strokeWidth={2}
+                fillOpacity={1}
+                fill="url(#colorCollected)"
+                dot={{ r: 3, fill: "#4ADE80", strokeWidth: 1.5, stroke: "#FFFFFF" }}
+                activeDot={{ r: 5, fill: "#4ADE80" }}
+                isAnimationActive={false}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      )}
     </div>
   );
 }
 
 // 2. Revenue by Machinery Donut Chart (Used in ReportsPage)
 export function RevenueByMachineryChart({
-  data = [
-    { name: "Tractor (Plough)", revenuePaise: 19200000, pct: 39.6, color: "#15803D" },
-    { name: "Rotavator", revenuePaise: 11600000, pct: 23.9, color: "#22C55E" },
-    { name: "Trailer (Mud)", revenuePaise: 8800000, pct: 18.1, color: "#F59E0B" },
-    { name: "Cultivator", revenuePaise: 5600000, pct: 11.5, color: "#2CB89A" },
-    { name: "Others", revenuePaise: 3300000, pct: 6.8, color: "#86EFAC" },
-  ],
-  totalRevenuePaise = 48500000,
+  data = [],
+  totalRevenuePaise = 0,
 }: {
-  data?: Array<{ name: string; revenuePaise: number; pct: number; color?: string }>;
+  data?: Array<{
+    name: string;
+    revenuePaise: number;
+    pct: number;
+    color?: string;
+  }>;
   totalRevenuePaise?: number;
 }) {
-  const pieData = data.map((d) => ({
+  const palette = ["#15803D", "#22C55E", "#F59E0B", "#2CB89A", "#86EFAC", "#0284C7"];
+  const pieData = data.map((d, index) => ({
     name: d.name,
     value: Math.round(d.revenuePaise / 100),
-    color: d.color || "#15803D",
+    color: d.color || palette[index % palette.length],
     pct: d.pct,
+    revenuePaise: d.revenuePaise,
   }));
 
   return (
-    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full">
-      <h2 className="text-base md:text-lg font-bold text-[#14251C] tracking-tight pb-3">
-        Revenue by Machinery
-      </h2>
+    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full min-w-0 overflow-hidden">
+      <div className="flex items-center justify-between pb-3">
+        <h2 className="text-base md:text-lg font-bold text-[#14251C] tracking-tight">
+          Revenue Share by Machinery
+        </h2>
+        <span className="text-[11px] font-medium text-[#64748B]">
+          Allocated share
+        </span>
+      </div>
 
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 flex-1">
-        <div className="relative w-44 h-44 flex-shrink-0 flex items-center justify-center">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={pieData}
-                innerRadius={52}
-                outerRadius={76}
-                paddingAngle={2}
-                dataKey="value"
-                stroke="none"
-                isAnimationActive={false}
+      {pieData.length === 0 || totalRevenuePaise === 0 ? (
+        <div className="h-[190px] flex items-center justify-center text-xs text-[#64748B]">
+          No machinery revenue recorded for selected filters.
+        </div>
+      ) : (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 flex-1">
+          <div className="relative w-44 h-44 flex-shrink-0 flex items-center justify-center">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={pieData}
+                  innerRadius={52}
+                  outerRadius={76}
+                  paddingAngle={2}
+                  dataKey="value"
+                  stroke="none"
+                  isAnimationActive={false}
+                >
+                  {pieData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span className="text-sm font-bold text-[#14251C] tracking-tight tabular-nums">
+                {formatInr(totalRevenuePaise)}
+              </span>
+              <span className="text-[11px] font-medium text-[#64748B]">
+                Total
+              </span>
+            </div>
+          </div>
+
+          <div className="w-full flex-1 space-y-2 max-h-48 overflow-y-auto pr-1">
+            {pieData.map((item) => (
+              <div
+                key={item.name}
+                className="flex items-center justify-between text-xs py-1 border-b border-[#F1F5F3] last:border-none gap-2"
               >
-                {pieData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} />
-                ))}
-              </Pie>
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-            <span className="text-sm font-bold text-[#14251C] tracking-tight">
-              {formatInr(totalRevenuePaise)}
-            </span>
-            <span className="text-[11px] font-medium text-[#64748B]">Total</span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  <span className="font-medium text-[#14251C] truncate">
+                    {item.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 flex-shrink-0">
+                  <span className="font-bold text-[#14251C] tabular-nums">
+                    {formatInr(item.revenuePaise)}
+                  </span>
+                  <span className="text-[#64748B] w-10 text-right font-medium tabular-nums">
+                    {item.pct}%
+                  </span>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
-
-        <div className="w-full flex-1 space-y-2">
-          {data.map((item) => (
-            <div
-              key={item.name}
-              className="flex items-center justify-between text-xs py-0.5 border-b border-[#F1F5F3] last:border-none"
-            >
-              <div className="flex items-center gap-2">
-                <span
-                  className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                  style={{ backgroundColor: item.color || "#15803D" }}
-                />
-                <span className="font-medium text-[#14251C]">{item.name}</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="font-bold text-[#14251C]">
-                  {formatInr(item.revenuePaise)}
-                </span>
-                <span className="text-[#64748B] w-10 text-right font-medium">
-                  {item.pct}%
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      )}
     </div>
   );
 }
 
 // 3. Equipment Utilization Card (Used in ReportsPage)
 export function EquipmentUtilizationCard({
-  items = [
-    { name: "Tractor", utilizationPct: 86, icon: "tractor" },
-    { name: "Rotavator", utilizationPct: 72, icon: "disc" },
-    { name: "Trailer", utilizationPct: 68, icon: "truck" },
-    { name: "Cultivator", utilizationPct: 54, icon: "grid" },
-  ],
+  items = [],
 }: {
-  items?: Array<{ name: string; utilizationPct: number; icon?: string }>;
+  items?: Array<{
+    equipmentId?: string;
+    name: string;
+    kind?: string;
+    utilizationPct?: number;
+    operatingHours?: number;
+    completedJobs?: number;
+    image?: string;
+  }>;
 }) {
-  const getIcon = (iconName?: string) => {
-    switch (iconName) {
-      case "disc":
-        return Disc;
-      case "truck":
-        return Truck;
-      case "grid":
-        return Grid;
-      case "tractor":
-      default:
-        return Tractor;
-    }
-  };
-
   return (
-    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full">
-      <h2 className="text-base md:text-lg font-bold text-[#14251C] tracking-tight pb-3">
-        Equipment Utilization
-      </h2>
-
-      <div className="space-y-4 flex-1 flex flex-col justify-around">
-        {items.map((item) => {
-          const Icon = getIcon(item.icon);
-          return (
-            <div key={item.name} className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 font-medium text-[#14251C]">
-                  <span className="w-6 h-6 rounded-lg bg-emerald-50 text-[#15803D] flex items-center justify-center">
-                    <Icon size={14} />
-                  </span>
-                  <span>{item.name}</span>
-                </div>
-                <span className="font-bold text-[#14251C]">{item.utilizationPct}%</span>
-              </div>
-              <div className="w-full bg-[#E8F5E9] h-2 rounded-full overflow-hidden">
-                <div
-                  className="bg-[#15803D] h-full rounded-full transition-all duration-500"
-                  style={{ width: `${item.utilizationPct}%` }}
-                />
-              </div>
-            </div>
-          );
-        })}
+    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full min-w-0 overflow-hidden">
+      <div className="flex items-center justify-between pb-3">
+        <h2 className="text-base md:text-lg font-bold text-[#14251C] tracking-tight">
+          Equipment Utilization
+        </h2>
+        <Link
+          to="/machinery"
+          className="text-xs font-semibold text-[#15803D] hover:underline no-underline"
+        >
+          Manage Fleet
+        </Link>
       </div>
+
+      {items.length === 0 ? (
+        <div className="py-8 text-center text-xs text-[#64748B]">
+          No equipment registered yet.
+        </div>
+      ) : (
+        <div className="space-y-3.5 flex-1 overflow-y-auto max-h-64 pr-1">
+          {items.map((item) => {
+            const imgSrc =
+              item.image || equipmentImagePath(item.kind || "TRACTOR");
+            const pct = item.utilizationPct;
+            const target = item.equipmentId
+              ? `/machinery?equipmentId=${encodeURIComponent(item.equipmentId)}`
+              : "/machinery";
+
+            return (
+              <Link
+                key={item.equipmentId || item.name}
+                to={target}
+                className="block space-y-1.5 p-1.5 -mx-1.5 rounded-xl hover:bg-emerald-50/30 transition-colors no-underline group"
+              >
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <div className="flex items-center gap-2 font-medium text-[#14251C] min-w-0">
+                    <img
+                      src={imgSrc}
+                      alt={item.name}
+                      width={26}
+                      height={20}
+                      className="w-7 h-5 rounded object-cover border border-[#E2E8E5] bg-[#F8FAF9] flex-shrink-0"
+                    />
+                    <span className="truncate group-hover:text-[#15803D]">
+                      {item.name}
+                    </span>
+                  </div>
+                  <span className="font-bold text-[#14251C] whitespace-nowrap tabular-nums">
+                    {pct === undefined ? "Not enough data" : `${pct}%`}
+                  </span>
+                </div>
+                <div className="w-full bg-[#E8F5E9] h-2 rounded-full overflow-hidden">
+                  <div
+                    className="bg-[#15803D] h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none"
+                    style={{ width: `${Math.min(100, pct ?? 0)}%` }}
+                  />
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
 // 4. Payment Breakdown Card (Used in ReportsPage)
 export function PaymentBreakdownCard({
-  collectedPaise = 37200000,
-  pendingPaise = 11300000,
-  collectedPct = 76.7,
-  avgPaymentDays = 6,
+  collectedPaise = 0,
+  pendingPaise = 0,
+  collectedPct = 0,
+  avgPaymentDays,
 }: {
   collectedPaise?: number;
   pendingPaise?: number;
   collectedPct?: number;
   avgPaymentDays?: number;
 }) {
-  const pieData = [
-    { name: "Collected", value: Math.round(collectedPaise / 100), color: "#15803D" },
-    { name: "Pending", value: Math.round(pendingPaise / 100), color: "#A7F3D0" },
-  ];
+  const hasAmounts = collectedPaise > 0 || pendingPaise > 0;
+  const pieData = hasAmounts
+    ? [
+        {
+          name: "Collected",
+          value: Math.round(collectedPaise / 100),
+          color: "#15803D",
+        },
+        {
+          name: "Pending",
+          value: Math.round(pendingPaise / 100),
+          color: "#A7F3D0",
+        },
+      ]
+    : [{ name: "No Dues", value: 1, color: "#E5E7EB" }];
 
   return (
-    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full">
+    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full min-w-0 overflow-hidden">
       <h2 className="text-base md:text-lg font-bold text-[#14251C] tracking-tight pb-3">
         Payment Breakdown
       </h2>
 
-      <div className="flex items-center justify-between gap-4 flex-1">
-        <div className="relative w-36 h-36 flex-shrink-0 flex items-center justify-center">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-between gap-4 flex-1">
+        <div className="relative w-32 h-32 xl:w-36 xl:h-36 flex-shrink-0 flex items-center justify-center">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
                 data={pieData}
                 innerRadius={44}
                 outerRadius={64}
-                paddingAngle={2}
+                paddingAngle={hasAmounts ? 2 : 0}
                 dataKey="value"
                 stroke="none"
                 isAnimationActive={false}
@@ -340,7 +406,7 @@ export function PaymentBreakdownCard({
             </PieChart>
           </ResponsiveContainer>
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-            <span className="text-base font-bold text-[#14251C] leading-none">
+            <span className="text-base font-bold text-[#14251C] leading-none tabular-nums">
               {collectedPct}%
             </span>
             <span className="text-[10px] font-medium text-[#64748B] mt-0.5">
@@ -355,7 +421,7 @@ export function PaymentBreakdownCard({
               <span className="w-3 h-3 rounded-sm bg-[#15803D]" />
               Collected
             </span>
-            <span className="font-bold text-[#14251C]">
+            <span className="font-bold text-[#14251C] tabular-nums">
               {formatInr(collectedPaise)}
             </span>
           </div>
@@ -365,7 +431,7 @@ export function PaymentBreakdownCard({
               <span className="w-3 h-3 rounded-sm bg-[#A7F3D0]" />
               Pending
             </span>
-            <span className="font-bold text-[#14251C]">
+            <span className="font-bold text-[#14251C] tabular-nums">
               {formatInr(pendingPaise)}
             </span>
           </div>
@@ -375,7 +441,12 @@ export function PaymentBreakdownCard({
       <div className="mt-3 pt-3 border-t border-[#F1F5F3]">
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#E8F5E9]/60 text-xs font-semibold text-[#064E3B]">
           <Calendar size={15} className="text-[#15803D]" />
-          <span>Average Payment Time: {avgPaymentDays} days</span>
+          <span>
+            Average Payment Time:{" "}
+            {avgPaymentDays !== undefined
+              ? `${avgPaymentDays} day${avgPaymentDays === 1 ? "" : "s"}`
+              : "Not enough settled bills"}
+          </span>
         </div>
       </div>
     </div>
@@ -384,101 +455,97 @@ export function PaymentBreakdownCard({
 
 // 5. Works by Type Bar Chart (Used in ReportsPage)
 export function WorksByTypeChart({
-  data = [
-    { name: "Plough", count: 42, color: "#15803D" },
-    { name: "Rotavator", count: 28, color: "#22C55E" },
-    { name: "Mud Trip", count: 24, color: "#4ADE80" },
-    { name: "Cultivator", count: 18, color: "#86EFAC" },
-    { name: "Others", count: 12, color: "#BBF7D0" },
-  ],
+  data = [],
 }: {
   data?: Array<{ name: string; count: number; color?: string }>;
 }) {
+  const palette = ["#15803D", "#22C55E", "#4ADE80", "#86EFAC", "#BBF7D0"];
+
   return (
-    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full">
+    <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 md:p-6 shadow-sm flex flex-col justify-between h-full min-w-0 overflow-hidden">
       <h2 className="text-base md:text-lg font-bold text-[#14251C] tracking-tight pb-2">
-        Works by Type
+        Works by Service Type
       </h2>
 
-      <div className="w-full h-[220px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 20, right: 10, left: -15, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F3" />
-            <XAxis
-              dataKey="name"
-              tickLine={false}
-              axisLine={{ stroke: "#E2E8E5" }}
-              tick={{ fill: "#64748B", fontSize: 11, fontWeight: 500 }}
-              dy={5}
-            />
-            <YAxis
-              tickLine={false}
-              axisLine={false}
-              tick={{ fill: "#64748B", fontSize: 11 }}
-              domain={[0, 50]}
-              ticks={[0, 10, 20, 30, 40, 50]}
-            />
-            <Tooltip
-              content={({ active, payload }) => {
-                if (active && payload && payload.length) {
-                  return (
-                    <div className="bg-white rounded-lg shadow-md border border-[#E2E8E5] p-2 text-xs">
-                      <span className="font-semibold text-[#14251C]">
-                        {payload[0].payload.name}:
-                      </span>{" "}
-                      <span className="font-bold text-[#15803D]">
-                        {payload[0].value} works
-                      </span>
-                    </div>
-                  );
-                }
-                return null;
-              }}
-            />
-            <Bar dataKey="count" radius={[6, 6, 0, 0]} isAnimationActive={false}>
-              {data.map((entry, index) => (
-                <Cell key={`bar-${index}`} fill={entry.color || "#15803D"} />
-              ))}
-              <LabelList
-                dataKey="count"
-                position="top"
-                fill="#14251C"
-                fontSize={11}
-                fontWeight={700}
-                offset={6}
+      {data.length === 0 ? (
+        <div className="h-[200px] flex items-center justify-center text-xs text-[#64748B]">
+          No completed work records in this period.
+        </div>
+      ) : (
+        <div className="w-full h-[220px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={data}
+              margin={{ top: 20, right: 10, left: -15, bottom: 0 }}
+            >
+              <CartesianGrid
+                strokeDasharray="3 3"
+                vertical={false}
+                stroke="#F1F5F3"
               />
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+              <XAxis
+                dataKey="name"
+                tickLine={false}
+                axisLine={{ stroke: "#E2E8E5" }}
+                tick={{ fill: "#64748B", fontSize: 11, fontWeight: 500 }}
+                dy={5}
+              />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                allowDecimals={false}
+                tick={{ fill: "#64748B", fontSize: 11 }}
+                domain={[0, "auto"]}
+              />
+              <Tooltip
+                content={({ active, payload }) => {
+                  if (active && payload && payload.length) {
+                    return (
+                      <div className="bg-white rounded-lg shadow-md border border-[#E2E8E5] p-2 text-xs">
+                        <span className="font-semibold text-[#14251C]">
+                          {payload[0].payload.name}:
+                        </span>{" "}
+                        <span className="font-bold text-[#15803D]">
+                          {payload[0].value} works
+                        </span>
+                      </div>
+                    );
+                  }
+                  return null;
+                }}
+              />
+              <Bar
+                dataKey="count"
+                radius={[6, 6, 0, 0]}
+                isAnimationActive={false}
+              >
+                {data.map((entry, index) => (
+                  <Cell
+                    key={`bar-${index}`}
+                    fill={entry.color || palette[index % palette.length]}
+                  />
+                ))}
+                <LabelList
+                  dataKey="count"
+                  position="top"
+                  fill="#14251C"
+                  fontSize={11}
+                  fontWeight={700}
+                  offset={6}
+                />
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
     </div>
   );
 }
 
-// 6. Grouped Vertical Revenue Trend Bar Chart (matches exact Reference Image!)
+// 6. Grouped Vertical Revenue Trend Bar Chart (matches Reference Dashboard!)
 export function RevenueTrendBarChart({
-  data6 = [
-    { month: "Aug", revenuePaise: 18000000, collectedPaise: 14000000 },
-    { month: "Sep", revenuePaise: 22000000, collectedPaise: 17000000 },
-    { month: "Oct", revenuePaise: 28000000, collectedPaise: 22000000 },
-    { month: "Nov", revenuePaise: 32000000, collectedPaise: 25000000 },
-    { month: "Dec", revenuePaise: 38000000, collectedPaise: 32000000 },
-    { month: "Jan", revenuePaise: 46000000, collectedPaise: 38000000 },
-  ],
-  data12 = [
-    { month: "Feb", revenuePaise: 12000000, collectedPaise: 9500000 },
-    { month: "Mar", revenuePaise: 15000000, collectedPaise: 11000000 },
-    { month: "Apr", revenuePaise: 14000000, collectedPaise: 10500000 },
-    { month: "May", revenuePaise: 16000000, collectedPaise: 13000000 },
-    { month: "Jun", revenuePaise: 19000000, collectedPaise: 15000000 },
-    { month: "Jul", revenuePaise: 16500000, collectedPaise: 13500000 },
-    { month: "Aug", revenuePaise: 18000000, collectedPaise: 14000000 },
-    { month: "Sep", revenuePaise: 22000000, collectedPaise: 17000000 },
-    { month: "Oct", revenuePaise: 28000000, collectedPaise: 22000000 },
-    { month: "Nov", revenuePaise: 32000000, collectedPaise: 25000000 },
-    { month: "Dec", revenuePaise: 38000000, collectedPaise: 32000000 },
-    { month: "Jan", revenuePaise: 46000000, collectedPaise: 38000000 },
-  ],
+  data6 = [],
+  data12 = [],
 }: {
   data6?: Array<{ month: string; revenuePaise: number; collectedPaise: number }>;
   data12?: Array<{ month: string; revenuePaise: number; collectedPaise: number }>;
@@ -492,25 +559,26 @@ export function RevenueTrendBarChart({
     collections: Math.round(d.collectedPaise / 100),
   }));
 
-  const formatYAxis = (val: number) => {
-    if (val === 0) return "₹0";
-    return `₹${new Intl.NumberFormat("en-IN").format(val)}`;
-  };
-
   return (
     <div className="bg-white rounded-2xl border border-[#E3E8E4] p-4 md:p-5 shadow-xs flex flex-col justify-between h-full">
-      {/* Header + 6M / 12M Segmented Toggle matching Reference Image */}
+      {/* Header + 6M / 12M Segmented Toggle */}
       <div className="flex items-center justify-between pb-2">
-        <h2 className="text-base font-bold text-[#17251C] tracking-tight">
-          Revenue Trend
-        </h2>
+        <div>
+          <h2 className="text-base font-bold text-[#17251C] tracking-tight">
+            Revenue Trend
+          </h2>
+          <p className="text-[11px] text-[#647067]">
+            Completed work value vs collections received
+          </p>
+        </div>
 
         {/* 6 Months / 12 Months Pill Toggle */}
         <div className="flex items-center bg-[#F8FAF9] border border-[#E3E8E4] rounded-xl p-0.5 text-xs font-semibold">
           <button
             type="button"
+            aria-pressed={period === "6"}
             onClick={() => setPeriod("6")}
-            className={`px-2.5 py-0.5 rounded-lg transition-all cursor-pointer ${
+            className={`px-2.5 py-0.5 rounded-lg transition-colors cursor-pointer ${
               period === "6"
                 ? "bg-[#15803D] text-white shadow-xs"
                 : "text-[#647067] hover:text-[#17251C]"
@@ -520,8 +588,9 @@ export function RevenueTrendBarChart({
           </button>
           <button
             type="button"
+            aria-pressed={period === "12"}
             onClick={() => setPeriod("12")}
-            className={`px-2.5 py-0.5 rounded-lg transition-all cursor-pointer ${
+            className={`px-2.5 py-0.5 rounded-lg transition-colors cursor-pointer ${
               period === "12"
                 ? "bg-[#15803D] text-white shadow-xs"
                 : "text-[#647067] hover:text-[#17251C]"
@@ -533,85 +602,110 @@ export function RevenueTrendBarChart({
       </div>
 
       {/* Grouped Bar Chart Area */}
-      <div className="w-full h-[195px] md:h-[205px]">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart
-            data={chartData}
-            margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
-            barGap={4}
-          >
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F3" />
-            <XAxis
-              dataKey="month"
-              tickLine={false}
-              axisLine={{ stroke: "#E3E8E4" }}
-              tick={{ fill: "#647067", fontSize: 11, fontWeight: 500 }}
-              dy={6}
-            />
-            <YAxis
-              tickLine={false}
-              axisLine={false}
-              tick={{ fill: "#647067", fontSize: 11 }}
-              tickFormatter={formatYAxis}
-              domain={[0, 500000]}
-              ticks={[0, 100000, 200000, 300000, 400000, 500000]}
-              width={75}
-            />
-            <Tooltip
-              content={({ active, payload }) => {
-                if (active && payload && payload.length) {
-                  return (
-                    <div className="bg-white rounded-xl shadow-lg border border-[#E3E8E4] p-3 text-xs space-y-1">
-                      <span className="font-bold text-[#17251C] block border-b border-[#F1F5F3] pb-1">
-                        {payload[0].payload.month}
-                      </span>
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="flex items-center gap-1.5 text-[#647067]">
-                          <span className="w-2.5 h-2.5 rounded-sm bg-[#269B49]" />
-                          Work Value:
+      {chartData.length === 0 ? (
+        <div className="h-[195px] md:h-[205px] flex items-center justify-center text-xs text-[#647067]">
+          No trend data recorded yet.
+        </div>
+      ) : (
+        <div className="w-full h-[195px] md:h-[205px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={chartData}
+              margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+              barGap={4}
+            >
+              <CartesianGrid
+                strokeDasharray="3 3"
+                vertical={false}
+                stroke="#F1F5F3"
+              />
+              <XAxis
+                dataKey="month"
+                tickLine={false}
+                axisLine={{ stroke: "#E3E8E4" }}
+                tick={{ fill: "#647067", fontSize: 11, fontWeight: 500 }}
+                dy={6}
+              />
+              <YAxis
+                tickLine={false}
+                axisLine={false}
+                tick={{ fill: "#647067", fontSize: 11 }}
+                tickFormatter={formatInrAxis}
+                domain={[0, "auto"]}
+                width={75}
+              />
+              <Tooltip
+                content={({ active, payload }) => {
+                  if (active && payload && payload.length) {
+                    const workPoint = payload.find(
+                      (p) => p.dataKey === "workValue",
+                    );
+                    const collectionPoint = payload.find(
+                      (p) => p.dataKey === "collections",
+                    );
+                    return (
+                      <div className="bg-white rounded-xl shadow-lg border border-[#E3E8E4] p-3 text-xs space-y-1">
+                        <span className="font-bold text-[#17251C] block border-b border-[#F1F5F3] pb-1">
+                          {payload[0].payload.month}
                         </span>
-                        <span className="font-bold text-[#17251C]">
-                          ₹{new Intl.NumberFormat("en-IN").format(Number(payload[0].value))}
-                        </span>
+                        {workPoint && (
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="flex items-center gap-1.5 text-[#647067]">
+                              <span className="w-2.5 h-2.5 rounded-sm bg-[#269B49]" />
+                              Work Value:
+                            </span>
+                            <span className="font-bold text-[#17251C] tabular-nums">
+                              ₹
+                              {new Intl.NumberFormat("en-IN").format(
+                                Number(workPoint.value ?? 0),
+                              )}
+                            </span>
+                          </div>
+                        )}
+                        {collectionPoint && (
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="flex items-center gap-1.5 text-[#647067]">
+                              <span className="w-2.5 h-2.5 rounded-sm bg-[#A2E893]" />
+                              Collections:
+                            </span>
+                            <span className="font-bold text-[#15803D] tabular-nums">
+                              ₹
+                              {new Intl.NumberFormat("en-IN").format(
+                                Number(collectionPoint.value ?? 0),
+                              )}
+                            </span>
+                          </div>
+                        )}
                       </div>
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="flex items-center gap-1.5 text-[#647067]">
-                          <span className="w-2.5 h-2.5 rounded-sm bg-[#A2E893]" />
-                          Collections:
-                        </span>
-                        <span className="font-bold text-[#15803D]">
-                          ₹{new Intl.NumberFormat("en-IN").format(Number(payload[1].value))}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                }
-                return null;
-              }}
-            />
-            {/* Rich Agricultural Green Bar for Work Value */}
-            <Bar
-              dataKey="workValue"
-              name="Work Value"
-              fill="#269B49"
-              radius={[4, 4, 0, 0]}
-              barSize={18}
-              isAnimationActive={false}
-            />
-            {/* Light Green Bar for Collections */}
-            <Bar
-              dataKey="collections"
-              name="Collections"
-              fill="#A2E893"
-              radius={[4, 4, 0, 0]}
-              barSize={18}
-              isAnimationActive={false}
-            />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+                    );
+                  }
+                  return null;
+                }}
+              />
+              {/* Rich Agricultural Green Bar for Work Value */}
+              <Bar
+                dataKey="workValue"
+                name="Work Value"
+                fill="#269B49"
+                radius={[4, 4, 0, 0]}
+                barSize={18}
+                isAnimationActive={false}
+              />
+              {/* Light Green Bar for Collections */}
+              <Bar
+                dataKey="collections"
+                name="Collections"
+                fill="#A2E893"
+                radius={[4, 4, 0, 0]}
+                barSize={18}
+                isAnimationActive={false}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
 
-      {/* Centered Legend at Bottom matching Reference Image */}
+      {/* Centered Legend at Bottom */}
       <div className="flex items-center justify-center gap-6 pt-3 border-t border-[#F1F5F3] text-xs">
         <div className="flex items-center gap-2">
           <span className="w-3.5 h-3.5 rounded-sm bg-[#269B49]" />
@@ -626,112 +720,132 @@ export function RevenueTrendBarChart({
   );
 }
 
-// 7. Machinery Utilization Section with Realistic Illustrations (matches exact Reference Image!)
+// 7. Dynamic Machinery Utilization Section (Actual Registered Equipment & Real Images)
 export function MachineryUtilizationSection({
-  items = [
-    {
-      name: "Tractor",
-      kind: "TRACTOR",
-      utilizationPct: 76,
-      worksCount: 24,
-      image: tractorImg,
-    },
-    {
-      name: "Rotavator",
-      kind: "ROTAVATOR",
-      utilizationPct: 85,
-      worksCount: 18,
-      image: rotavatorImg,
-    },
-    {
-      name: "Plough",
-      kind: "PLOUGH",
-      utilizationPct: 72,
-      worksCount: 12,
-      image: ploughImg,
-    },
-  ],
+  items = [],
 }: {
   items?: Array<{
+    equipmentId?: string;
     name: string;
     kind: string;
-    utilizationPct: number;
+    utilizationPct?: number;
     worksCount: number;
+    operatingHours?: number;
+    availableHours?: number;
     image?: string;
+    isOwnerPhoto?: boolean;
   }>;
 }) {
-  const getImage = (kind: string, customImage?: string) => {
-    if (customImage && !customImage.startsWith("/")) return customImage;
-    const k = kind.toUpperCase();
-    if (k.includes("ROTAVATOR")) return rotavatorImg;
-    if (k.includes("PLOUGH")) return ploughImg;
-    return tractorImg;
-  };
-
   return (
     <div className="bg-white rounded-2xl border border-[#E3E8E4] p-4 md:p-5 shadow-xs flex flex-col justify-between h-full">
-      {/* Header + View All Link */}
+      {/* Header + View Machinery & Tools Link */}
       <div className="flex items-center justify-between pb-2">
         <h2 className="text-base font-bold text-[#17251C] tracking-tight">
           Machinery Utilization
         </h2>
         <Link
           to="/machinery"
-          className="text-xs font-semibold text-[#15803D] hover:underline flex items-center gap-1 group no-underline"
+          className="text-xs font-semibold text-[#15803D] hover:underline flex items-center gap-1 group no-underline whitespace-nowrap"
         >
-          <span>View All</span>
-          <ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" />
+          <span>View Machinery &amp; Tools</span>
+          <ArrowRight
+            size={13}
+            className="transition-transform group-hover:translate-x-0.5"
+            aria-hidden="true"
+          />
         </Link>
       </div>
 
-      {/* Machinery Rows matching Reference Image */}
-      <div className="flex-1 flex flex-col justify-around divide-y divide-[#F1F5F3]">
-        {items.map((item) => {
-          const imgUrl = getImage(item.kind, item.image);
+      {/* Dynamic Machinery Rows */}
+      {items.length === 0 ? (
+        <div className="flex-1 flex flex-col items-center justify-center py-6 text-center">
+          <p className="text-xs text-[#647067]">
+            No machinery registered yet. Add tractors or implements to track utilization.
+          </p>
+          <Link
+            to="/machinery"
+            className="mt-2.5 text-xs font-semibold text-[#15803D] hover:underline"
+          >
+            Add Equipment in Machinery &amp; Tools →
+          </Link>
+        </div>
+      ) : (
+        <div
+          className={`flex-1 flex flex-col divide-y divide-[#F1F5F3] ${
+            items.length > 4
+              ? "max-h-[272px] overflow-y-auto pr-1 custom-scrollbar"
+              : "justify-around"
+          }`}
+        >
+          {items.map((item) => {
+            const imgUrl = item.image || equipmentImagePath(item.kind);
+            const pct = item.utilizationPct;
+            const hoursText =
+              item.operatingHours !== undefined ? `${item.operatingHours}h` : "0h";
 
-          return (
-            <Link
-              key={item.name}
-              to={`/machinery/DEMO-${item.kind.toLowerCase()}`}
-              className="py-2.5 first:pt-1 last:pb-1 flex items-center gap-3.5 md:gap-4 hover:bg-emerald-50/20 rounded-xl px-2 -mx-2 transition-colors group no-underline"
-            >
-              {/* Realistic Machinery Illustration on Left */}
-              <div className="w-[62px] h-[44px] flex items-center justify-center flex-shrink-0 bg-[#F8FAF9] rounded-xl p-1 border border-[#E3E8E4]/60 group-hover:border-emerald-300 transition-colors">
-                <img
-                  src={imgUrl}
-                  alt={item.name}
-                  className="w-full h-full object-contain"
-                />
-              </div>
-
-              {/* Machinery Name & Progress Bar */}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-sm font-bold text-[#17251C] group-hover:text-[#15803D] transition-colors truncate">
-                    {item.name}
-                  </span>
-                  <span className="text-xs font-bold text-[#17251C]">
-                    {item.utilizationPct}%
-                  </span>
-                </div>
-
-                {/* Green Progress Bar */}
-                <div className="w-full bg-[#E5E7EB] h-2 rounded-full overflow-hidden">
-                  <div
-                    className="bg-[#15803D] h-full rounded-full transition-all duration-500"
-                    style={{ width: `${item.utilizationPct}%` }}
+            return (
+              <Link
+                key={item.equipmentId || item.name}
+                to={
+                  item.equipmentId
+                    ? `/machinery?equipmentId=${encodeURIComponent(item.equipmentId)}`
+                    : "/machinery"
+                }
+                className="py-2.5 first:pt-1 last:pb-1 flex items-center gap-3.5 md:gap-4 hover:bg-emerald-50/20 rounded-xl px-2 -mx-2 transition-colors group no-underline"
+              >
+                {/* Equipment Photograph (Owner Photo or Category Photo) */}
+                <div className="w-[62px] h-[44px] flex items-center justify-center flex-shrink-0 bg-[#F8FAF9] rounded-xl p-1 border border-[#E3E8E4]/60 group-hover:border-emerald-300 transition-colors overflow-hidden">
+                  <img
+                    src={imgUrl}
+                    alt={item.name}
+                    width={54}
+                    height={36}
+                    loading="lazy"
+                    className="w-full h-full object-contain rounded"
                   />
                 </div>
-              </div>
 
-              {/* Works Count Badge on Far Right */}
-              <span className="text-xs font-semibold text-[#15803D] bg-[#E8F7E6] px-2.5 py-1 rounded-full whitespace-nowrap flex-shrink-0">
-                {item.worksCount} Works
-              </span>
-            </Link>
-          );
-        })}
-      </div>
+                {/* Machinery Name, Utilization & Progress Bar */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="text-sm font-bold text-[#17251C] group-hover:text-[#15803D] transition-colors truncate">
+                      {item.name}
+                    </span>
+                    <span
+                      className={`text-xs font-bold tabular-nums whitespace-nowrap ${
+                        pct === undefined
+                          ? "text-[#647067] font-medium"
+                          : "text-[#17251C]"
+                      }`}
+                    >
+                      {pct === undefined ? "Not enough data" : `${pct}%`}
+                    </span>
+                  </div>
+
+                  {/* Green Progress Bar */}
+                  <div className="w-full bg-[#E5E7EB] h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-[#15803D] h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none"
+                      style={{ width: `${Math.min(100, pct ?? 0)}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-[#647067] mt-1 tabular-nums">
+                    <span>{hoursText} operating</span>
+                    {item.availableHours !== undefined && (
+                      <span>of {item.availableHours}h avail</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Completed Jobs Badge */}
+                <span className="text-xs font-semibold text-[#15803D] bg-[#E8F7E6] px-2.5 py-1 rounded-full whitespace-nowrap flex-shrink-0 tabular-nums">
+                  {item.worksCount} Works
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

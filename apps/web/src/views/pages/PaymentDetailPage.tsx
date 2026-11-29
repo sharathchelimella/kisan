@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import {
   CreditCard,
@@ -17,22 +17,37 @@ import {
   RotateCcw,
   AlertTriangle,
 } from "lucide-react";
-import type { Receipt } from "@kisan/contracts";
+import type { Farmer, Receipt } from "@kisan/contracts";
 import { paymentClient } from "../../services/payments";
+import { farmersClient } from "../../services/farmers";
 import { formatInr } from "../components/KpiCard";
 import { Loading } from "../components/ui";
-import { all124DemoFarmers } from "../../mocks/farmer-dataset";
+
+type ReceiptView = Receipt & { farmerName?: string };
 
 export function PaymentDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [receipt, setReceipt] = useState<ReceiptView | null>(null);
+  const [farmerProfile, setFarmerProfile] = useState<Farmer | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [reversalOpen, setReversalOpen] = useState(false);
   const [reversalReason, setReversalReason] = useState("");
   const [reversing, setReversing] = useState(false);
   const [reversalError, setReversalError] = useState("");
+  const [copiedNotice, setCopiedNotice] = useState(false);
+  const reversalTitleId = useId();
+  const reversalReasonId = useId();
+
+  useEffect(() => {
+    if (!reversalOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !reversing) setReversalOpen(false);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [reversalOpen, reversing]);
 
   useEffect(() => {
     let active = true;
@@ -41,25 +56,21 @@ export function PaymentDetailPage() {
 
     paymentClient
       .get(id)
-      .then((data) => {
+      .then(async (data) => {
         if (!active) return;
-        if (data) {
-          setReceipt(data);
-        } else {
-          // If not found by ID directly, check if demo fallback or simulate
-          const fallback: Receipt = {
-            id,
-            invoiceId: "KB-0056",
-            farmerId: "FARM-RAMESH",
-            amountPaise: 450000,
-            method: "CASH",
-            reference: id.startsWith("REC") ? id : "REC-4901",
-            paymentDate: "18 Jan 2025",
-            status: "POSTED",
-            createdAt: "2025-01-18T10:30:00.000Z",
-            note: "Paid at farm, received by owner",
-          };
-          setReceipt(fallback);
+        if (!data) {
+          setReceipt(null);
+          setError(true);
+          return;
+        }
+        setReceipt(data);
+        if (data.farmerId) {
+          farmersClient
+            .get(data.farmerId)
+            .then((f) => {
+              if (active) setFarmerProfile(f);
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {
@@ -93,7 +104,8 @@ export function PaymentDetailPage() {
       }
     } else {
       await navigator.clipboard.writeText(shareText);
-      alert("Receipt details copied to clipboard!");
+      setCopiedNotice(true);
+      setTimeout(() => setCopiedNotice(false), 3000);
     }
   };
 
@@ -115,25 +127,25 @@ export function PaymentDetailPage() {
     }
   };
 
-  const farmer = all124DemoFarmers.find((f) => f.id === receipt?.farmerId) || {
-    name: (receipt as any)?.farmerName || "Ramesh Reddy",
-    village: "Kothapalli",
-    mobile: "98765 43210",
+  const farmer = farmerProfile || {
+    name: receipt?.farmerName || "Farmer",
+    village: "—",
+    mobile: "—",
   };
 
   return (
     <section className="space-y-6 max-w-5xl mx-auto" aria-labelledby="receipt-detail-heading">
       {/* Breadcrumbs & Navigation */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <nav className="flex items-center gap-1.5 text-xs text-[#64748B]">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-[#64748B]">
           <Link to="/" className="hover:text-[#15803D] transition-colors">
             Dashboard
           </Link>
-          <ChevronRight size={13} />
+          <ChevronRight size={13} aria-hidden="true" />
           <Link to="/payments" className="hover:text-[#15803D] transition-colors">
             Payments
           </Link>
-          <ChevronRight size={13} />
+          <ChevronRight size={13} aria-hidden="true" />
           <span className="font-semibold text-[#14251C]">
             Receipt #{receipt?.reference || id}
           </span>
@@ -145,7 +157,7 @@ export function PaymentDetailPage() {
             onClick={() => navigate(-1)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E2E8E5] bg-white text-xs font-semibold text-[#64748B] hover:text-[#14251C] hover:bg-gray-50 transition-colors cursor-pointer"
           >
-            <ArrowLeft size={13} />
+            <ArrowLeft size={13} aria-hidden="true" />
             <span>Back</span>
           </button>
           <button
@@ -153,7 +165,7 @@ export function PaymentDetailPage() {
             onClick={handlePrint}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8E5] bg-white text-xs font-semibold text-[#15803D] hover:bg-emerald-50/50 transition-colors cursor-pointer"
           >
-            <Printer size={13} />
+            <Printer size={13} aria-hidden="true" />
             <span>Print</span>
           </button>
           <button
@@ -161,11 +173,17 @@ export function PaymentDetailPage() {
             onClick={handleShare}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8E5] bg-white text-xs font-semibold text-[#15803D] hover:bg-emerald-50/50 transition-colors cursor-pointer"
           >
-            <Share2 size={13} />
+            <Share2 size={13} aria-hidden="true" />
             <span>Share</span>
           </button>
         </div>
       </div>
+
+      {copiedNotice && (
+        <p role="status" aria-live="polite" className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#15803D]">
+          Receipt details copied to clipboard.
+        </p>
+      )}
 
       {loading && (
         <div className="py-16 flex items-center justify-center">
@@ -314,23 +332,56 @@ export function PaymentDetailPage() {
               <div className="space-y-3">
                 <h3 className="text-xs font-bold text-[#64748B] uppercase tracking-wider flex items-center gap-1.5">
                   <FileText size={13} className="text-[#15803D]" />
-                  Associated Invoice
+                  {receipt.allocations && receipt.allocations.length > 1
+                    ? "Allocated Bills"
+                    : "Associated Invoice"}
                 </h3>
                 <div className="p-4 rounded-xl border border-[#E2E8E5] bg-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-bold text-[#14251C]">
-                      Invoice #{receipt.invoiceId}
-                    </span>
-                    <Link
-                      to={`/invoices/${receipt.invoiceId}`}
-                      className="text-xs font-semibold text-[#15803D] hover:underline inline-flex items-center gap-0.5"
-                    >
-                      <span>View Invoice</span>
-                      <ExternalLink size={11} />
-                    </Link>
-                  </div>
+                  {receipt.allocations && receipt.allocations.length > 0 ? (
+                    <div className="space-y-2">
+                      {receipt.allocations.map((alloc, idx) => (
+                        <div key={`${alloc.invoiceId}-${alloc.lineId ?? idx}`} className="flex items-center justify-between text-xs border-b border-gray-100 pb-1.5 last:border-b-0 last:pb-0">
+                          <div className="flex items-center flex-wrap gap-1.5">
+                            <span className="font-bold text-[#14251C]">
+                              {alloc.invoiceNumber ?? alloc.invoiceId}
+                            </span>
+                            {alloc.serviceName && (
+                              <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-[#15803D]">
+                                {alloc.serviceName}
+                              </span>
+                            )}
+                            <span className="text-[#15803D] font-semibold">
+                              {formatInr(alloc.amountPaise)}
+                            </span>
+                          </div>
+                          <Link
+                            to={`/invoices/${alloc.invoiceId}`}
+                            className="text-xs font-semibold text-[#15803D] hover:underline inline-flex items-center gap-0.5"
+                          >
+                            <span>View Invoice</span>
+                            <ExternalLink size={11} />
+                          </Link>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-[#14251C]">
+                        Invoice #{receipt.invoiceId}
+                      </span>
+                      {receipt.invoiceId && (
+                        <Link
+                          to={`/invoices/${receipt.invoiceId}`}
+                          className="text-xs font-semibold text-[#15803D] hover:underline inline-flex items-center gap-0.5"
+                        >
+                          <span>View Invoice</span>
+                          <ExternalLink size={11} />
+                        </Link>
+                      )}
+                    </div>
+                  )}
                   <p className="text-xs text-[#64748B]">
-                    Status: <span className="font-semibold text-emerald-700">Settled towards invoice</span>
+                    Status: <span className="font-semibold text-emerald-700">Settled towards invoice(s)</span>
                   </p>
                   {receipt.note && (
                     <p className="text-xs text-[#64748B] italic pt-1 border-t border-[#F1F5F3]">
@@ -355,33 +406,40 @@ export function PaymentDetailPage() {
 
       {/* Reversal Confirmation Modal */}
       {reversalOpen && receipt && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-gray-200 space-y-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={reversalTitleId}
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 shadow-xl border border-gray-200 space-y-4">
             <div className="flex items-center gap-2.5 text-amber-700">
-              <AlertTriangle className="w-5 h-5 text-amber-600" />
-              <h3 className="font-bold text-base text-gray-900">Confirm Payment Reversal</h3>
+              <AlertTriangle className="w-5 h-5 text-amber-600" aria-hidden="true" />
+              <h3 id={reversalTitleId} className="font-bold text-base text-gray-900">Confirm Payment Reversal</h3>
             </div>
             <p className="text-xs sm:text-sm text-gray-600">
-              You are about to reverse the payment of <strong>{formatInr(receipt.amountPaise)}</strong> for {farmer.name}. This will restore the outstanding balance on invoice #{receipt.invoiceId}.
+              You are about to reverse the payment of <strong className="tabular-nums">{formatInr(receipt.amountPaise)}</strong> for {farmer.name}. This will restore the outstanding balance on linked bill(s){receipt.allocations?.length ? ` (${receipt.allocations.map((a) => a.invoiceNumber ?? a.invoiceId).join(", ")})` : ""}.
             </p>
             <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
+              <label htmlFor={reversalReasonId} className="block text-xs font-semibold text-gray-700 mb-1">
                 Reason for Reversal *
               </label>
               <textarea
+                id={reversalReasonId}
                 rows={3}
                 value={reversalReason}
                 onChange={(e) => setReversalReason(e.target.value)}
-                placeholder="e.g., Recorded incorrect payment mode / check returned"
-                className="w-full p-2.5 text-xs sm:text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-green-600 resize-none"
+                placeholder="e.g., Recorded incorrect payment mode / check returned…"
+                className="w-full p-2.5 text-xs sm:text-sm border border-gray-300 rounded-xl focus-visible:outline-none focus-visible:border-green-600 focus-visible:ring-2 focus-visible:ring-green-100 resize-none"
               />
               {reversalError && (
-                <p className="text-xs text-red-600 mt-1">{reversalError}</p>
+                <p role="alert" className="text-xs text-red-600 mt-1">{reversalError}</p>
               )}
             </div>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={reversing}
                 onClick={() => setReversalOpen(false)}
                 className="px-4 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors cursor-pointer"
               >
@@ -393,7 +451,7 @@ export function PaymentDetailPage() {
                 onClick={handleReverse}
                 className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
               >
-                {reversing ? "Reversing..." : "Confirm Reversal"}
+                {reversing ? "Reversing…" : "Confirm Reversal"}
               </button>
             </div>
           </div>

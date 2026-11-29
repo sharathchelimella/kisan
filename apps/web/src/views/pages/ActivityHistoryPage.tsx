@@ -3,9 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Search,
-  Filter,
   ArrowUpDown,
-  Calendar,
   ChevronRight,
   ChevronLeft,
   History,
@@ -34,7 +32,7 @@ export function ActivityHistoryPage() {
 
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("ALL");
-  const [fromDate, setFromDate] = useState("2026-11-01");
+  const [fromDate, setFromDate] = useState(current.slice(0, 7) + "-01");
   const [toDate, setToDate] = useState(current);
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [page, setPage] = useState(1);
@@ -46,117 +44,8 @@ export function ActivityHistoryPage() {
     asOf: current,
   });
 
-  // Base activities list with comprehensive mock baseline
   const baseActivities: RecentActivityItem[] = useMemo(() => {
-    if (data?.recentActivity && data.recentActivity.length > 0) {
-      return data.recentActivity;
-    }
-    return [
-      {
-        id: "ACT-101",
-        kind: "PAYMENT_RECEIVED",
-        date: "2026-11-27",
-        timestamp: "2026-11-27 14:30",
-        label: "Payment received via UPI",
-        amountPaise: 1500000,
-        farmerName: "Mallaiah Yadav",
-        reference: "REC-4902",
-        status: "COMPLETED",
-        entityId: "DEMO-rec-1",
-        entityType: "PAYMENT",
-      },
-      {
-        id: "ACT-102",
-        kind: "WORK_COMPLETED",
-        date: "2026-11-26",
-        timestamp: "2026-11-26 17:15",
-        label: "Rotavator 4.5 Acres tilling",
-        amountPaise: 652500,
-        farmerName: "Venkat Reddy",
-        reference: "WRK-8921",
-        status: "COMPLETED",
-        entityId: "DEMO-work-1001",
-        entityType: "JOB",
-      },
-      {
-        id: "ACT-103",
-        kind: "INVOICE_GENERATED",
-        date: "2026-11-25",
-        timestamp: "2026-11-25 11:20",
-        label: "Invoice KMM-000124 generated",
-        amountPaise: 920000,
-        farmerName: "Srinivas Goud",
-        reference: "KMM-000124",
-        status: "ISSUED",
-        entityId: "DEMO-invoice-1",
-        entityType: "INVOICE",
-      },
-      {
-        id: "ACT-104",
-        kind: "FARMER_REGISTERED",
-        date: "2026-11-25",
-        timestamp: "2026-11-25 09:45",
-        label: "New farmer profile created",
-        amountPaise: 0,
-        farmerName: "Rajesh Patel (Jannaram)",
-        reference: "FARM-108",
-        status: "ACTIVE",
-        entityId: "DEMO-farmer-1",
-        entityType: "FARMER",
-      },
-      {
-        id: "ACT-105",
-        kind: "MACHINERY_ADDED",
-        date: "2026-11-24",
-        timestamp: "2026-11-24 16:00",
-        label: "Mahindra 575 DI (45 HP) registered",
-        amountPaise: 0,
-        farmerName: "Fleet Asset",
-        reference: "TS-19-TR-1001",
-        status: "ACTIVE",
-        entityId: "DEMO-tractor",
-        entityType: "EQUIPMENT",
-      },
-      {
-        id: "ACT-106",
-        kind: "WORK_SCHEDULED",
-        date: "2026-11-24",
-        timestamp: "2026-11-24 10:15",
-        label: "Multi-crop Threshing scheduled",
-        amountPaise: 440000,
-        farmerName: "Balaraju Kurma",
-        reference: "WRK-8924",
-        status: "SCHEDULED",
-        entityId: "DEMO-work-1003",
-        entityType: "JOB",
-      },
-      {
-        id: "ACT-107",
-        kind: "WORK_UPDATED",
-        date: "2026-11-23",
-        timestamp: "2026-11-23 15:40",
-        label: "Job rate adjusted and revised",
-        amountPaise: 600000,
-        farmerName: "Kishan Rao",
-        reference: "WRK-8919",
-        status: "COMPLETED",
-        entityId: "DEMO-work-1001",
-        entityType: "JOB",
-      },
-      {
-        id: "ACT-108",
-        kind: "PAYMENT_RECEIVED",
-        date: "2026-11-22",
-        timestamp: "2026-11-22 11:10",
-        label: "Advance cash payment collected",
-        amountPaise: 500000,
-        farmerName: "Chandra Shekar",
-        reference: "REC-4901",
-        status: "COMPLETED",
-        entityId: "DEMO-rec-1",
-        entityType: "PAYMENT",
-      },
-    ];
+    return data?.recentActivity ?? [];
   }, [data]);
 
   // Filtered & Sorted Activities
@@ -232,20 +121,20 @@ export function ActivityHistoryPage() {
       {/* Header & Breadcrumbs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <nav className="flex items-center gap-1.5 text-xs text-[#64748B] mb-1">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-[#64748B] mb-1">
             <Link to="/" className="hover:text-[#15803D] transition-colors">
               Dashboard
             </Link>
-            <ChevronRight size={13} />
+            <ChevronRight size={13} aria-hidden="true" />
             <span className="font-semibold text-[#14251C]">Activity History</span>
           </nav>
           <div className="flex items-center gap-2">
             <span className="w-8 h-8 rounded-xl bg-emerald-100 text-[#15803D] flex items-center justify-center">
-              <History size={18} />
+              <History size={18} aria-hidden="true" />
             </span>
             <div>
               <h1 id="activity-history-heading" className="text-xl md:text-2xl font-bold text-[#14251C] tracking-tight">
-                Activity History & Audit Log
+                Activity History &amp; Audit Log
               </h1>
               <p className="text-xs text-[#64748B]">
                 Complete chronological log of all machinery operations, billing, payments, and fleet events
@@ -260,7 +149,7 @@ export function ActivityHistoryPage() {
             onClick={() => navigate(-1)}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E2E8E5] bg-white text-xs font-semibold text-[#64748B] hover:text-[#14251C] hover:bg-gray-50 transition-colors cursor-pointer"
           >
-            <ArrowLeft size={13} />
+            <ArrowLeft size={13} aria-hidden="true" />
             <span>Back</span>
           </button>
           <button
@@ -268,7 +157,7 @@ export function ActivityHistoryPage() {
             onClick={handleExportCsv}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E2E8E5] bg-white text-xs font-semibold text-[#15803D] hover:bg-emerald-50/50 transition-colors cursor-pointer"
           >
-            <Download size={13} />
+            <Download size={13} aria-hidden="true" />
             <span>Export CSV</span>
           </button>
         </div>
@@ -279,28 +168,33 @@ export function ActivityHistoryPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
           {/* Search Box */}
           <div className="lg:col-span-4 relative">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
+            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B] pointer-events-none" aria-hidden="true" />
             <input
-              type="text"
-              placeholder="Search by farmer, machinery, or reference..."
+              type="search"
+              name="activitySearch"
+              autoComplete="off"
+              aria-label="Search activities"
+              placeholder="Search by farmer, machinery, or reference…"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E2E8E5] bg-[#F7F9F8] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#15803D] transition-colors"
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E2E8E5] bg-[#F7F9F8] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/30 transition-colors"
             />
           </div>
 
           {/* Activity Type Dropdown */}
           <div className="lg:col-span-3">
             <select
+              name="activityTypeFilter"
+              aria-label="Filter by activity type"
               value={typeFilter}
               onChange={(e) => {
                 setTypeFilter(e.target.value);
                 setPage(1);
               }}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#E2E8E5] bg-[#F7F9F8] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#15803D] transition-colors text-[#14251C] font-medium"
+              className="w-full px-3 py-2 text-xs rounded-xl border border-[#E2E8E5] bg-[#F7F9F8] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/30 transition-colors text-[#14251C] font-medium"
             >
               <option value="ALL">All Activity Types</option>
               <option value="WORK">Work Records (Completed / Scheduled)</option>
@@ -315,22 +209,26 @@ export function ActivityHistoryPage() {
           <div className="lg:col-span-3 flex items-center gap-1.5">
             <input
               type="date"
+              name="activityFromDate"
+              aria-label="From date"
               value={fromDate}
               onChange={(e) => {
                 setFromDate(e.target.value);
                 setPage(1);
               }}
-              className="w-1/2 px-2.5 py-2 text-xs rounded-xl border border-[#E2E8E5] bg-[#F7F9F8] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#15803D]"
+              className="w-1/2 px-2.5 py-2 text-xs rounded-xl border border-[#E2E8E5] bg-[#F7F9F8] text-[#14251C] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/30"
             />
             <span className="text-[#64748B] text-xs">to</span>
             <input
               type="date"
+              name="activityToDate"
+              aria-label="To date"
               value={toDate}
               onChange={(e) => {
                 setToDate(e.target.value);
                 setPage(1);
               }}
-              className="w-1/2 px-2.5 py-2 text-xs rounded-xl border border-[#E2E8E5] bg-[#F7F9F8] focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#15803D]"
+              className="w-1/2 px-2.5 py-2 text-xs rounded-xl border border-[#E2E8E5] bg-[#F7F9F8] text-[#14251C] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/30"
             />
           </div>
 
@@ -341,7 +239,7 @@ export function ActivityHistoryPage() {
               onClick={() => setSortOrder(sortOrder === "desc" ? "asc" : "desc")}
               className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs rounded-xl border border-[#E2E8E5] bg-[#F7F9F8] hover:bg-gray-100 font-semibold text-[#14251C] transition-colors cursor-pointer"
             >
-              <ArrowUpDown size={13} />
+              <ArrowUpDown size={13} aria-hidden="true" />
               <span>{sortOrder === "desc" ? "Newest First" : "Oldest First"}</span>
             </button>
           </div>
@@ -349,7 +247,7 @@ export function ActivityHistoryPage() {
 
         {/* Counter & Active Filter Pills */}
         <div className="flex items-center justify-between text-xs text-[#64748B] pt-1">
-          <span>
+          <span className="tabular-nums">
             Showing <strong className="text-[#14251C]">{filteredActivities.length}</strong> matching activities
           </span>
           {(search || typeFilter !== "ALL") && (
@@ -366,6 +264,12 @@ export function ActivityHistoryPage() {
           )}
         </div>
       </div>
+
+      {error && (
+        <div role="alert" className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
+          Unable to refresh activity history from the server; showing available records.
+        </div>
+      )}
 
       {loading && (
         <div className="py-12 flex items-center justify-center">

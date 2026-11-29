@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { demoSession } from "../mocks/auth";
 
-test("issues a bill from completed work and displays frozen lines", async ({
+test("completes draft work with auto-generated bill and displays frozen lines", async ({
   page,
 }) => {
   const now = "2026-11-25T00:00:00.000Z";
@@ -43,6 +43,7 @@ test("issues a bill from completed work and displays frozen lines", async ({
     status: "UNPAID",
     version: 1,
   };
+  let completed = false;
   await page.route("**/api/v1/auth/me", (route) =>
     route.fulfill({ json: { data: demoSession } }),
   );
@@ -54,10 +55,11 @@ test("issues a bill from completed work and displays frozen lines", async ({
           farmerId: "farmer-1",
           workDate: "2026-11-25",
           village: "North",
-          state: "COMPLETED",
+          state: completed ? "BILLED" : "DRAFT",
           lines: [line],
           totalPaise: 595000,
-          invoiceId: null,
+          invoiceId: completed ? "invoice-1" : null,
+          ...(completed ? { invoiceNumber: "KMM-000001" } : {}),
           createdAt: now,
           updatedAt: now,
           revisions: [],
@@ -65,15 +67,33 @@ test("issues a bill from completed work and displays frozen lines", async ({
       },
     }),
   );
-  await page.route("**/api/v1/invoices", (route) =>
-    route.fulfill({ status: 201, json: { data: invoice } }),
-  );
+  await page.route("**/api/v1/jobs/job-1/complete", (route) => {
+    completed = true;
+    return route.fulfill({
+      json: {
+        data: {
+          id: "job-1",
+          farmerId: "farmer-1",
+          workDate: "2026-11-25",
+          village: "North",
+          state: "BILLED",
+          lines: [line],
+          totalPaise: 595000,
+          invoiceId: "invoice-1",
+          invoiceNumber: "KMM-000001",
+          createdAt: now,
+          updatedAt: now,
+          revisions: [],
+        },
+      },
+    });
+  });
   await page.route("**/api/v1/invoices/invoice-1", (route) =>
     route.fulfill({ json: { data: invoice } }),
   );
   await page.addInitScript(() => localStorage.setItem("kisan-language", "en"));
   await page.goto("/jobs/job-1");
-  await page.getByRole("button", { name: "Issue bill" }).click();
+  await page.getByRole("button", { name: /Mark Completed/i }).click();
   await page.getByRole("link", { name: "View invoice" }).click();
   await expect(page.getByText("KMM-000001")).toBeVisible();
   await expect(page.getByText("Ploughing")).toBeVisible();

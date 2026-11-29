@@ -19,7 +19,7 @@ export const recordResources = {
     history: "Change history",
     cancel: "Cancel work",
     cancelHelp:
-      "Cancellation keeps the original work and records your reason. Create new work to correct an entry.",
+      "Cancellation marks unpaid work cancelled, voids its linked unpaid bill, and records your reason.",
     reason: "Reason for cancellation",
     confirmCancel: "Confirm cancellation",
     cancelError: "Could not cancel work",

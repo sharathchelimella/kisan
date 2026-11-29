@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
-    "build": "esbuild src/server.ts src/reconcile.ts --bundle --platform=node --packages=external --alias:@kisan/contracts=../../packages/contracts/src/index.ts --format=esm --outdir=dist",
+    "build": "esbuild src/server.ts src/reconcile.ts src/migrate-unbilled.ts --bundle --platform=node --packages=external --alias:@kisan/contracts=../../packages/contracts/src/index.ts --format=esm --outdir=dist",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "auth:code": "tsx --env-file-if-exists=.env src/issue-registration-code.ts",
     "seed": "tsx --env-file-if-exists=.env src/seed.ts",
     "reconcile": "node --env-file-if-exists=.env dist/reconcile.js",
+    "migrate:unbilled": "tsx --env-file-if-exists=.env src/migrate-unbilled.ts",
     "drill:backup-restore": "tsx src/drills/backup-restore.drill.ts"
   },
   "dependencies": {

@@ -87,6 +87,7 @@ export function memoryInvoices(
       const found = invoices.filter(
         (item) =>
           item.businessId === businessId &&
+          (!query.farmerId || item.value.farmerId === query.farmerId) &&
           (!query.status || item.value.status === query.status) &&
           (!query.q || item.value.invoiceNumber.includes(query.q)),
       );

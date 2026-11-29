@@ -2,17 +2,25 @@ import { API_PREFIX, reportSchema } from "@kisan/contracts";
 import type { ReportClient } from "../models/report";
 import { demoReports } from "../mocks/reports";
 
+function toSearchParams(query: object) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== "") {
+      params.set(key, String(value));
+    }
+  }
+  return params;
+}
+
 const http: ReportClient = {
   async get(query) {
-    const res = await fetch(
-      `${API_PREFIX}/reports?${new URLSearchParams(query)}`,
-    );
+    const res = await fetch(`${API_PREFIX}/reports?${toSearchParams(query)}`);
     if (!res.ok) throw new Error("Report unavailable");
     return reportSchema.parse((await res.json()).data);
   },
   async exportCsv(query) {
     const res = await fetch(
-      `${API_PREFIX}/reports/export.csv?${new URLSearchParams(query)}`,
+      `${API_PREFIX}/reports/export.csv?${toSearchParams(query)}`,
     );
     if (!res.ok) throw new Error("Export unavailable");
     return res.blob();

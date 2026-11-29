@@ -15,6 +15,25 @@ const schema = new Schema(
       min: 0,
       validate: Number.isSafeInteger,
     },
+    supportedUnits: {
+      type: [String],
+      enum: ["HOUR", "ACRE", "TRIP", "FIXED"] as const,
+      default: undefined,
+    },
+    acreRatePaise: {
+      type: Number,
+      min: 0,
+      validate: {
+        validator: (v: number | undefined) => v === undefined || Number.isSafeInteger(v),
+      },
+    },
+    hourlyRatePaise: {
+      type: Number,
+      min: 0,
+      validate: {
+        validator: (v: number | undefined) => v === undefined || Number.isSafeInteger(v),
+      },
+    },
     equipmentIds: [{ type: Schema.Types.ObjectId, required: true }],
     active: { type: Boolean, required: true },
     rateHistory: {

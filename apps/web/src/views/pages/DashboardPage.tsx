@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
 import { useDashboard } from "../../controllers/useDashboard";
 import { DateRangePicker, type DateRange } from "../components/DateRangePicker";
 import { DashboardKpiRow } from "../components/KpiCard";
 import {
   RevenueTrendBarChart,
+  MachineryUtilizationSection,
 } from "../components/AnalyticsCharts";
 import {
   CompactRecentActivity,
@@ -14,12 +13,15 @@ import {
 import { Loading } from "../components/ui";
 
 export function DashboardPage() {
-  const { t } = useTranslation();
-  const current = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const current = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 
-  // Default to reference image period: Jan 1 - Jan 31, 2025
   const [dateRange, setDateRange] = useState<DateRange>({
-    from: current.slice(0, 7) + "-01",
+    from: `${current.slice(0, 7)}-01`,
     to: current,
     label: "This Month",
   });
@@ -32,7 +34,7 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-3.5 pb-1">
-      {/* Dashboard Top Header & Date Range Filter matching Reference Image */}
+      {/* Dashboard Top Header & Date Range Filter */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h1 className="text-2xl md:text-[26px] font-bold text-[#17251C] tracking-tight leading-tight">
@@ -49,15 +51,18 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {loading && (
+      {loading && !data && (
         <div className="py-6 flex items-center justify-center">
           <Loading />
         </div>
       )}
 
       {error && (
-        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs">
-          Unable to refresh live metrics.
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs"
+        >
+          Unable to refresh live metrics from the server.
         </div>
       )}
 
@@ -71,9 +76,11 @@ export function DashboardPage() {
         collectionsGrowth={data?.collectedGrowthPct}
         pendingGrowth={data?.pendingGrowthPct}
         utilizationGrowth={data?.machineryGrowthPct}
+        pendingFarmersCount={data?.pendingFarmersCount}
+        completedJobsCount={data?.completedJobCount}
       />
 
-      {/* Row 2: Revenue Trend Bar Chart (~58%) & Machinery Utilization (~42%) */}
+      {/* Row 2: Revenue Trend Bar Chart (~58%) & Dynamic Machinery Utilization (~42%) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-5 items-stretch">
         <div className="lg:col-span-7 flex flex-col">
           <RevenueTrendBarChart
@@ -82,11 +89,11 @@ export function DashboardPage() {
           />
         </div>
         <div className="lg:col-span-5 flex flex-col">
-          <div className="bg-white rounded-2xl border border-[#E3E8E4] p-5 h-full"><h2 className="font-bold">Machinery Utilization</h2><p className="text-sm text-[#647067] mt-3">Not enough data. Record operating and available hours for the same period to calculate utilization.</p><Link to="/machinery" className="inline-block mt-4 text-sm font-semibold text-[#15803D]">View Machinery &amp; Tools →</Link></div>
+          <MachineryUtilizationSection items={data?.machineryStats ?? []} />
         </div>
       </div>
 
-      {/* Row 3: Recent Activity (~46%) & Pending Payments (Top Farmers) (~54%) */}
+      {/* Row 3: Recent Activity (~42%) & Pending Payments Top Farmers (~58%) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-5 items-stretch">
         <div className="lg:col-span-5 xl:col-span-5 flex flex-col">
           <CompactRecentActivity items={data?.recentActivity ?? []} />

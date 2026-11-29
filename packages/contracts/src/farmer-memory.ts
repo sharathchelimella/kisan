@@ -3,6 +3,7 @@ import type {
   FarmerMatches,
   FarmerPatch,
   FarmerQuery,
+  FarmerStatement,
 } from "./farmer-directory";
 import { normalizeFarmerPhone, normalizeFarmerText } from "./farmer-directory";
 
@@ -107,6 +108,35 @@ export function createMemoryFarmerRepository(
     },
     async get(businessId: string, id: string) {
       return structuredClone(get(businessId, id));
+    },
+    async statement(
+      businessId: string,
+      id: string,
+    ): Promise<FarmerStatement | null> {
+      const farmer = get(businessId, id);
+      if (!farmer) return null;
+      return structuredClone({
+        farmer: {
+          ...farmer,
+          status: farmer.archivedAt ? "ARCHIVED" : "ACTIVE",
+        },
+        ownerSnapshot: { name: "Kisan Machinery Manager" },
+        kpis: {
+          completedWorks: farmer.totalWorks ?? 0,
+          totalAmountPaise: farmer.totalAmountPaise ?? 0,
+          totalPaidPaise: farmer.paidAmountPaise ?? 0,
+          pendingAmountPaise: farmer.pendingAmountPaise ?? 0,
+        },
+        works: [],
+        payments: [],
+        ledger: [],
+        summary: {
+          totalBilledPaise: farmer.totalAmountPaise ?? 0,
+          totalAdjustmentsPaise: 0,
+          totalPaidPaise: farmer.paidAmountPaise ?? 0,
+          pendingAmountPaise: farmer.pendingAmountPaise ?? 0,
+        },
+      });
     },
     async create(businessId: string, input: FarmerInput) {
       const now = new Date().toISOString();

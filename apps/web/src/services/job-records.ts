@@ -3,16 +3,19 @@ import {
   AUTH_REQUEST_HEADER,
   jobPageSchema,
   jobRecordSchema,
+  type CorrectJobInput,
   type JobPage,
   type JobQuery,
   type JobRecord,
 } from "@kisan/contracts";
-import { demoJobs } from "../mocks/jobs";
-import { demoFarmers } from "../mocks/fixtures";
+import { demoDb } from "../mocks/demo-db";
+import { emitDataSync } from "./sync";
 
 export interface JobReadClient {
   list(query: JobQuery): Promise<JobPage>;
   get(id: string): Promise<JobRecord | null>;
+  complete?(id: string): Promise<JobRecord>;
+  correct?(id: string, input: CorrectJobInput): Promise<JobRecord>;
   cancel(id: string, reason: string): Promise<JobRecord>;
 }
 const http: JobReadClient = {
@@ -32,6 +35,38 @@ const http: JobReadClient = {
     if (!response.ok) throw new Error("Could not load work record");
     return jobRecordSchema.parse((await response.json()).data);
   },
+  async complete(id) {
+    const response = await fetch(
+      `${API_PREFIX}/jobs/${encodeURIComponent(id)}/complete`,
+      {
+        method: "POST",
+        headers: { [AUTH_REQUEST_HEADER]: "1" },
+      },
+    );
+    if (!response.ok) throw new Error("Could not mark work completed");
+    const completed = jobRecordSchema.parse((await response.json()).data);
+    emitDataSync("jobs");
+    emitDataSync("invoices");
+    return completed;
+  },
+  async correct(id, input) {
+    const response = await fetch(
+      `${API_PREFIX}/jobs/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          [AUTH_REQUEST_HEADER]: "1",
+        },
+        body: JSON.stringify(input),
+      },
+    );
+    if (!response.ok) throw new Error("Could not update work record");
+    const corrected = jobRecordSchema.parse((await response.json()).data);
+    emitDataSync("jobs");
+    emitDataSync("invoices");
+    return corrected;
+  },
   async cancel(id, reason) {
     const response = await fetch(
       `${API_PREFIX}/jobs/${encodeURIComponent(id)}/cancel`,
@@ -45,86 +80,27 @@ const http: JobReadClient = {
       },
     );
     if (!response.ok) throw new Error("Could not cancel work record");
-    return jobRecordSchema.parse((await response.json()).data);
+    const cancelled = jobRecordSchema.parse((await response.json()).data);
+    emitDataSync("jobs");
+    emitDataSync("invoices");
+    return cancelled;
   },
 };
 const demo: JobReadClient = {
   async list(query) {
-    const search = query.q?.toLowerCase();
-    const filtered = demoJobs.filter(
-      (job) =>
-        (!query.farmerId || job.farmerId === query.farmerId) &&
-        (!query.from || job.workDate >= query.from) &&
-        (!query.to || job.workDate <= query.to) &&
-        (!query.village ||
-          job.village.toLowerCase().includes(query.village.toLowerCase())) &&
-        (!query.serviceId ||
-          job.lines.some((line) => line.serviceId === query.serviceId)) &&
-        (!query.equipmentId ||
-          job.lines.some((line) =>
-            line.equipmentIds.includes(query.equipmentId!),
-          )) &&
-        (!query.state || job.state === query.state) &&
-        (!search ||
-          job.id.toLowerCase().includes(search) ||
-          job.village.toLowerCase().includes(search) ||
-          demoFarmers
-            .find((farmer) => farmer.id === job.farmerId)
-            ?.name.toLowerCase()
-            .includes(search)),
-    );
-    filtered.sort(
-      (a, b) =>
-        (a.workDate.localeCompare(b.workDate) || a.id.localeCompare(b.id)) *
-        (query.sort === "oldest" ? 1 : -1),
-    );
-    return {
-      items: filtered
-        .slice((query.page - 1) * query.pageSize, query.page * query.pageSize)
-        .map((job) => ({
-          id: job.id,
-          farmerId: job.farmerId,
-          farmerName:
-            demoFarmers.find((farmer) => farmer.id === job.farmerId)?.name ??
-            "—",
-          workDate: job.workDate,
-          village: job.village,
-          state: job.state,
-          totalPaise: job.totalPaise,
-          invoiceId: job.invoiceId,
-          createdAt: job.createdAt,
-          updatedAt: job.updatedAt,
-          services: job.lines.map((line) => line.serviceNameSnapshot),
-        })),
-      total: filtered.length,
-      page: query.page,
-      pageSize: query.pageSize,
-    };
+    return demoDb.jobs.list(query);
   },
   async get(id) {
-    const job = demoJobs.find((value) => value.id === id);
-    if (job) return { ...job, revisions: (job as JobRecord).revisions ?? [] };
-    if (id.startsWith("ACT") || id.startsWith("WRK")) {
-      return { ...demoJobs[0], id, revisions: [] };
-    }
-    return null;
+    return demoDb.jobs.get(id);
+  },
+  async complete(id) {
+    return demoDb.jobs.complete(id);
+  },
+  async correct(id, input) {
+    return demoDb.jobs.correct(id, input);
   },
   async cancel(id, reason) {
-    const job = demoJobs.find((value) => value.id === id);
-    if (!job || job.invoiceId || !["DRAFT", "COMPLETED"].includes(job.state))
-      throw new Error("Cannot cancel work record");
-    job.state = "CANCELLED";
-    const record = job as JobRecord;
-    record.revisions = [
-      ...(record.revisions ?? []),
-      {
-        action: "CANCELLED",
-        reason,
-        actorId: "DEMO-owner",
-        at: new Date().toISOString(),
-      },
-    ];
-    return record;
+    return demoDb.jobs.cancel(id, reason);
   },
 };
 export const jobReadClient =

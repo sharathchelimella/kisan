@@ -1,7 +1,10 @@
+import mongoose from "mongoose";
+import { istDateString } from "@kisan/domain";
 import { AllocationModel } from "../models/Allocation.model";
 import { InvoiceModel } from "../models/Invoice.model";
 import { ReceiptModel } from "../models/Receipt.model";
-import { reconcileLedger } from "./reconciliation.service";
+import { loadBusinessAnalyticsSource } from "./business-analytics";
+import { reconcileLedger, reconcileModules } from "./reconciliation.service";
 
 export async function reconcileBusiness(businessId: string) {
   const session = await mongoose.startSession();
@@ -10,7 +13,7 @@ export async function reconcileBusiness(businessId: string) {
       async () => {
         const invoices = await InvoiceModel.find({ businessId })
           .select(
-            "totalPaise paidPaise duePaise lifecycle status lines.amountPaise",
+            "totalPaise adjustmentPaise paidPaise duePaise lifecycle status lines.amountPaise",
           )
           .session(session)
           .lean();
@@ -26,6 +29,7 @@ export async function reconcileBusiness(businessId: string) {
           invoices.map((value) => ({
             id: value._id.toString(),
             totalPaise: value.totalPaise,
+            ...(value.adjustmentPaise ? { adjustmentPaise: value.adjustmentPaise } : {}),
             paidPaise: value.paidPaise,
             duePaise: value.duePaise,
             lifecycle: value.lifecycle as "ISSUED" | "VOID",
@@ -34,7 +38,7 @@ export async function reconcileBusiness(businessId: string) {
           })),
           receipts.map((value) => ({
             id: value._id.toString(),
-            invoiceId: value.invoiceId.toString(),
+            ...(value.invoiceId && { invoiceId: value.invoiceId.toString() }),
             amountPaise: value.amountPaise,
             status: value.status as "POSTED" | "REVERSED",
           })),
@@ -53,4 +57,14 @@ export async function reconcileBusiness(businessId: string) {
     await session.endSession();
   }
 }
-import mongoose from "mongoose";
+
+export async function reconcileBusinessModules(
+  businessId: string,
+  period?: { from: string; to: string; asOf: string },
+) {
+  const source = await loadBusinessAnalyticsSource(businessId);
+  const asOf = period?.asOf ?? istDateString(new Date());
+  const to = period?.to ?? asOf;
+  const from = period?.from ?? `${to.slice(0, 7)}-01`;
+  return reconcileModules(source, { from, to, asOf });
+}

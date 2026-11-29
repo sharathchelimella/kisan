@@ -4,20 +4,25 @@ import {
   AUTH_REQUEST_HEADER,
   farmerSchema,
   farmerPageSchema,
+  farmerStatementSchema,
   farmerSummarySchema,
   type Farmer,
   type FarmerInput,
   type FarmerMatches,
   type FarmerPage,
   type FarmerQuery,
+  type FarmerStatement,
   type FarmerSummary,
 } from "@kisan/contracts";
 import { demoFarmersClient } from "../mocks/farmers";
+import { emitDataSync } from "./sync";
 
 export interface FarmersClient {
   list(query: FarmerQuery): Promise<FarmerPage>;
   summary?(): Promise<FarmerSummary>;
   get(id: string): Promise<Farmer>;
+  statement?(id: string): Promise<FarmerStatement>;
+  statementPdf?(id: string): Promise<Blob>;
   save(input: FarmerInput, id?: string): Promise<Farmer>;
   archive(id: string): Promise<Farmer>;
   delete?(id: string): Promise<{ success: boolean }>;
@@ -47,22 +52,39 @@ const httpFarmers: FarmersClient = {
   async get(id) {
     return farmerSchema.parse(await request("/" + encodeURIComponent(id)));
   },
+  async statement(id) {
+    return farmerStatementSchema.parse(
+      await request("/" + encodeURIComponent(id) + "/statement"),
+    );
+  },
+  async statementPdf(id) {
+    const res = await fetch(
+      `${API_PREFIX}/farmers/${encodeURIComponent(id)}/statement/pdf`,
+    );
+    if (!res.ok) throw new Error("Statement PDF unavailable");
+    return res.blob();
+  },
   async save(input, id) {
-    return farmerSchema.parse(
+    const saved = farmerSchema.parse(
       await request(
         id ? "/" + encodeURIComponent(id) : "",
         id ? "PATCH" : "POST",
         input,
       ),
     );
+    emitDataSync("farmers");
+    return saved;
   },
   async archive(id) {
-    return farmerSchema.parse(
+    const archived = farmerSchema.parse(
       await request("/" + encodeURIComponent(id) + "/archive", "POST"),
     );
+    emitDataSync("farmers");
+    return archived;
   },
   async delete(id) {
     await request("/" + encodeURIComponent(id), "DELETE");
+    emitDataSync("farmers");
     return { success: true };
   },
   async summary() {

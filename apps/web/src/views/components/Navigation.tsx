@@ -1,17 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Home,
   Users,
   PlusSquare,
-  FileText,
   Tractor,
   BarChart3,
   Settings,
-  ChevronDown,
-  ChevronRight,
   Receipt,
-  Wallet,
-  Briefcase,
   X,
   Menu,
 } from "lucide-react";
@@ -50,19 +45,19 @@ export function Sidebar({
   onClose?: () => void;
 }) {
   const { t } = useTranslation();
-  const location = useLocation();
 
-  // Submenu state for Bills & Payments
-  const isBillingActive =
-    location.pathname.startsWith("/invoices") ||
-    location.pathname.startsWith("/payments") ||
-    (location.pathname.startsWith("/jobs") && !location.pathname.startsWith("/jobs/new"));
-
-  const [billingExpanded, setBillingExpanded] = useState(isBillingActive);
+  useEffect(() => {
+    if (!mobileOpen || !onClose) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose?.();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen, onClose]);
 
   return (
     <aside
-      className={`sidebar-container fixed top-0 bottom-0 left-0 z-40 flex flex-col justify-between w-[260px] bg-[#064B35] text-white shadow-xl transition-transform duration-300 ${
+      className={`sidebar-container fixed top-0 bottom-0 left-0 z-40 flex flex-col justify-between w-[260px] bg-[#064B35] text-white shadow-xl transition-transform duration-300 motion-reduce:transition-none overscroll-contain ${
         mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
       }`}
       aria-label={t("navigation", "Main Navigation")}
@@ -75,10 +70,10 @@ export function Sidebar({
             <button
               type="button"
               onClick={onClose}
-              className="md:hidden text-white/70 hover:text-white p-1 rounded-lg"
+              className="md:hidden text-white/70 hover:text-white p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
               aria-label="Close navigation"
             >
-              <X size={20} />
+              <X size={20} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -91,14 +86,14 @@ export function Sidebar({
           to="/dashboard"
           onClick={onClose}
           className={({ isActive }) =>
-            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
               isActive
                 ? "bg-[#2EA44F] text-white font-semibold shadow-sm"
                 : "text-white/85 hover:text-white hover:bg-white/10"
             }`
           }
         >
-          <Home size={19} className="flex-shrink-0" />
+          <Home size={19} className="flex-shrink-0" aria-hidden="true" />
           <span>Dashboard</span>
         </NavLink>
 
@@ -107,14 +102,14 @@ export function Sidebar({
           to="/farmers"
           onClick={onClose}
           className={({ isActive }) =>
-            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
               isActive
                 ? "bg-[#2EA44F] text-white font-semibold shadow-sm"
                 : "text-white/85 hover:text-white hover:bg-white/10"
             }`
           }
         >
-          <Users size={19} className="flex-shrink-0" />
+          <Users size={19} className="flex-shrink-0" aria-hidden="true" />
           <span>Farmers</span>
         </NavLink>
 
@@ -123,14 +118,14 @@ export function Sidebar({
           to="/machinery"
           onClick={onClose}
           className={({ isActive }) =>
-            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
               isActive
                 ? "bg-[#2EA44F] text-white font-semibold shadow-sm"
                 : "text-white/85 hover:text-white hover:bg-white/10"
             }`
           }
         >
-          <Tractor size={19} className="flex-shrink-0" />
+          <Tractor size={19} className="flex-shrink-0" aria-hidden="true" />
           <span>Machinery / Tools</span>
         </NavLink>
 
@@ -139,14 +134,14 @@ export function Sidebar({
           to="/jobs/new"
           onClick={onClose}
           className={({ isActive }) =>
-            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
               isActive
                 ? "bg-[#2EA44F] text-white font-semibold shadow-sm"
                 : "text-white/85 hover:text-white hover:bg-white/10"
             }`
           }
         >
-          <PlusSquare size={19} className="flex-shrink-0" />
+          <PlusSquare size={19} className="flex-shrink-0" aria-hidden="true" />
           <span>Add Work (Service)</span>
         </NavLink>
 
@@ -155,14 +150,14 @@ export function Sidebar({
           to="/invoices"
           onClick={onClose}
           className={({ isActive }) =>
-            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
               isActive
                 ? "bg-[#2EA44F] text-white font-semibold shadow-sm"
                 : "text-white/85 hover:text-white hover:bg-white/10"
             }`
           }
         >
-          <Receipt size={19} className="flex-shrink-0" />
+          <Receipt size={19} className="flex-shrink-0" aria-hidden="true" />
           <span>Bills / Invoices</span>
         </NavLink>
 
@@ -171,14 +166,14 @@ export function Sidebar({
           to="/payments"
           onClick={onClose}
           className={({ isActive }) =>
-            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
               isActive
                 ? "bg-[#2EA44F] text-white font-semibold shadow-sm"
                 : "text-white/85 hover:text-white hover:bg-white/10"
             }`
           }
         >
-          <span className="w-5 text-center font-bold text-base leading-none flex-shrink-0">₹</span>
+          <span className="w-5 text-center font-bold text-base leading-none flex-shrink-0" aria-hidden="true">₹</span>
           <span>Payments</span>
         </NavLink>
 
@@ -187,14 +182,14 @@ export function Sidebar({
           to="/reports"
           onClick={onClose}
           className={({ isActive }) =>
-            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
               isActive
                 ? "bg-[#2EA44F] text-white font-semibold shadow-sm"
                 : "text-white/85 hover:text-white hover:bg-white/10"
             }`
           }
         >
-          <BarChart3 size={19} className="flex-shrink-0" />
+          <BarChart3 size={19} className="flex-shrink-0" aria-hidden="true" />
           <span>Reports</span>
         </NavLink>
 
@@ -203,14 +198,14 @@ export function Sidebar({
           to="/settings"
           onClick={onClose}
           className={({ isActive }) =>
-            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
               isActive
                 ? "bg-[#2EA44F] text-white font-semibold shadow-sm"
                 : "text-white/85 hover:text-white hover:bg-white/10"
             }`
           }
         >
-          <Settings size={19} className="flex-shrink-0" />
+          <Settings size={19} className="flex-shrink-0" aria-hidden="true" />
           <span>Settings</span>
         </NavLink>
       </nav>
@@ -251,7 +246,10 @@ export function MobileNavigation() {
       <Sidebar mobileOpen={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} />
 
       {/* Bottom Bar for Mobile Devices */}
-      <div className="fixed bottom-0 left-0 right-0 z-20 md:hidden bg-white border-t border-[#E2E8E5] shadow-lg flex items-center justify-around px-2 py-1.5 safe-bottom">
+      <nav
+        aria-label={t("navigation", "Main Navigation")}
+        className="fixed bottom-0 left-0 right-0 z-20 md:hidden bg-white border-t border-[#E2E8E5] shadow-lg flex items-center justify-around px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] touch-manipulation"
+      >
         {primaryMobileTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = location.pathname === tab.path;
@@ -259,15 +257,16 @@ export function MobileNavigation() {
             <Link
               key={tab.path}
               to={tab.path}
+              aria-current={isActive ? "page" : undefined}
               className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-lg text-xs font-medium transition-colors ${
                 tab.highlight
-                  ? "bg-[#15803D] text-white -mt-4 px-3 py-2 rounded-full shadow-md"
+                  ? "bg-[#15803D] text-white -mt-4 px-3 py-2 rounded-full shadow-md hover:bg-[#16883D]"
                   : isActive
                   ? "text-[#15803D] font-bold"
                   : "text-[#64748B] hover:text-[#14251C]"
               }`}
             >
-              <Icon size={tab.highlight ? 22 : 20} aria-hidden />
+              <Icon size={tab.highlight ? 22 : 20} aria-hidden="true" />
               <span className={tab.highlight ? "text-[10px] mt-0.5" : "text-[11px] mt-0.5"}>
                 {tab.label}
               </span>
@@ -277,12 +276,13 @@ export function MobileNavigation() {
         <button
           type="button"
           onClick={() => setMobileMenuOpen(true)}
-          className="flex flex-col items-center justify-center py-1 px-2.5 text-[#64748B] hover:text-[#14251C] text-xs font-medium"
+          aria-expanded={mobileMenuOpen}
+          className="flex flex-col items-center justify-center py-1 px-2.5 rounded-lg text-[#64748B] hover:text-[#14251C] text-xs font-medium transition-colors"
         >
-          <Menu size={20} aria-hidden />
+          <Menu size={20} aria-hidden="true" />
           <span className="text-[11px] mt-0.5">{t("more", "More")}</span>
         </button>
-      </div>
+      </nav>
     </>
   );
 }

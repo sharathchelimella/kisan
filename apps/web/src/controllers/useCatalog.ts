@@ -6,6 +6,7 @@ import type {
   PageResult,
 } from "@kisan/contracts";
 import { catalogClient } from "../services/catalog";
+import { subscribeDataSync } from "../services/sync";
 
 export function useCatalog(query: CatalogQuery, tab: "equipment" | "services") {
   const [state, setState] = useState<{
@@ -16,6 +17,11 @@ export function useCatalog(query: CatalogQuery, tab: "equipment" | "services") {
   }>({ items: [], total: 0, loading: true, error: false });
   const [revision, refresh] = useState(0);
   const { page, pageSize, active } = query;
+  useEffect(() => {
+    return subscribeDataSync(["equipment", "services", "jobs"], () =>
+      refresh((value) => value + 1),
+    );
+  }, []);
   useEffect(() => {
     let current = true;
     setState({ items: [], total: 0, loading: true, error: false });
@@ -44,6 +50,10 @@ export function useEquipmentOptions() {
     loading: boolean;
     error: boolean;
   }>({ items: [], loading: true, error: false });
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    return subscribeDataSync(["equipment"], () => setRevision((r) => r + 1));
+  }, []);
   useEffect(() => {
     let current = true;
     async function load() {
@@ -68,6 +78,6 @@ export function useEquipmentOptions() {
     return () => {
       current = false;
     };
-  }, []);
+  }, [revision]);
   return state;
 }

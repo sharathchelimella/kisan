@@ -36,12 +36,14 @@ function AuthField<T extends FieldValues>({
   label,
   type = "text",
   autoComplete,
+  spellCheck,
 }: {
   form: UseFormReturn<T>;
   name: FieldPath<T>;
   label: AuthLabel;
   type?: string;
   autoComplete?: string;
+  spellCheck?: boolean;
 }) {
   const { t } = useTranslation();
   const invalid = form.getFieldState(name, form.formState).invalid;
@@ -51,6 +53,7 @@ function AuthField<T extends FieldValues>({
       label={t(`auth.${label}`)}
       type={type}
       autoComplete={autoComplete}
+      spellCheck={spellCheck}
       error={invalid ? t("auth.checkField") : undefined}
       {...form.register(name)}
     />
@@ -111,6 +114,7 @@ export function LoginPage({
           label="email"
           type="email"
           autoComplete="email"
+          spellCheck={false}
         />
         <AuthField
           form={form}
@@ -183,13 +187,19 @@ export function RegisterPage() {
             label="businessName"
             autoComplete="organization"
           />
-          <AuthField form={form} name="village" label="village" />
+          <AuthField
+            form={form}
+            name="village"
+            label="village"
+            autoComplete="address-level2"
+          />
           <AuthField
             form={form}
             name="email"
             label="email"
             type="email"
             autoComplete="email"
+            spellCheck={false}
           />
           <AuthField
             form={form}
@@ -204,6 +214,7 @@ export function RegisterPage() {
             name="verificationCode"
             label="verificationCode"
             autoComplete="one-time-code"
+            spellCheck={false}
           />
           <p>{t("auth.codeHint")}</p>
           {error && (

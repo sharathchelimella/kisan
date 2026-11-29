@@ -1,4 +1,4 @@
-﻿import { Router, json } from "express";
+import { Router, json } from "express";
 import { jobSchema, type ApiSuccess } from "@kisan/contracts";
 import {
   authError,
@@ -7,6 +7,7 @@ import {
 } from "../middleware/auth";
 import {
   createJobService,
+  JobConflictError,
   JobPricingError,
   JobReferenceError,
   type JobPorts,
@@ -39,6 +40,7 @@ export function createJobRouter(
           res.locals.businessId,
           res.locals.session.owner.id,
           req.body,
+          req.get("Idempotency-Key"),
         );
         res
           .status(201)
@@ -49,6 +51,8 @@ export function createJobRouter(
       } catch (error) {
         if (error instanceof JobReferenceError)
           authError(res, 404, "REFERENCE_UNAVAILABLE", error.message);
+        else if (error instanceof JobConflictError)
+          authError(res, 409, "JOB_CONFLICT", error.message);
         else if (
           error instanceof JobPricingError ||
           error instanceof RangeError

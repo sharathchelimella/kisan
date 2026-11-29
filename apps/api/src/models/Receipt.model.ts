@@ -1,9 +1,21 @@
 import { Schema, model } from "mongoose";
 
+const allocationSnapshotSchema = new Schema(
+  {
+    invoiceId: { type: Schema.Types.ObjectId, required: true },
+    invoiceNumber: String,
+    jobId: { type: Schema.Types.ObjectId, required: false },
+    lineId: String,
+    serviceName: String,
+    amountPaise: { type: Number, required: true },
+  },
+  { _id: false },
+);
+
 const schema = new Schema(
   {
     businessId: { type: Schema.Types.ObjectId, required: true },
-    invoiceId: { type: Schema.Types.ObjectId, required: true },
+    invoiceId: { type: Schema.Types.ObjectId, required: false },
     farmerId: { type: Schema.Types.ObjectId, required: true },
     amountPaise: { type: Number, required: true },
     method: {
@@ -14,6 +26,7 @@ const schema = new Schema(
     paymentDate: { type: String, required: true },
     note: String,
     reference: String,
+    allocations: { type: [allocationSnapshotSchema], default: undefined },
     status: { type: String, enum: ["POSTED", "REVERSED"], required: true },
     idempotencyKey: { type: String, required: true },
     requestFingerprint: { type: String, required: true },

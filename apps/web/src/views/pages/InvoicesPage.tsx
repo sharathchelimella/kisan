@@ -1,19 +1,21 @@
-import React, { useEffect, useState, useCallback } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { Invoice } from "@kisan/contracts";
+import { formatDurationLabel, formatTime12h } from "@kisan/domain";
 import {
   invoiceClient,
   type ExtendedInvoice,
   type InvoicePage as InvoicePageData,
 } from "../../services/invoices";
-import { Button, Card, Field, Loading } from "../components/ui";
+import { subscribeDataSync } from "../../services/sync";
+import { Button, Field, Loading } from "../components/ui";
+import { ConfirmDialog } from "../components/common";
 import { InvoiceHeaderBanner } from "../components/InvoiceHeaderBanner";
 import { InvoiceStatusTabs } from "../components/InvoiceStatusTabs";
 import { InvoiceFilterToolbar } from "../components/InvoiceFilterToolbar";
 import { InvoiceDataTable } from "../components/InvoiceDataTable";
 import { LiveInvoiceDetailsPanel } from "../components/LiveInvoiceDetailsPanel";
-import { CreateBillModal } from "../components/CreateBillModal";
 import { CheckCircle2 } from "lucide-react";
 
 const money = (paise: number) =>
@@ -32,8 +34,9 @@ function toExtended(inv: Invoice | ExtendedInvoice): ExtendedInvoice {
 
 export function InvoicesPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const farmerIdFilter = searchParams.get("farmerId") ?? "";
 
-  // Navigation tabs: ALL (42), PAID (26), PENDING (13), PARTIAL (3)
   const [activeTab, setActiveTab] = useState<"ALL" | "PAID" | "PENDING" | "PARTIAL">("ALL");
 
   // Filters
@@ -52,27 +55,36 @@ export function InvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
-  // Dynamic tab counts (default reconciling to 42)
+  // Dynamic tab counts
   const [counts, setCounts] = useState({
-    all: 42,
-    paid: 26,
-    pending: 13,
-    partial: 3,
+    all: 0,
+    paid: 0,
+    pending: 0,
+    partial: 0,
   });
 
   // Selected invoice for right-hand live details panel
   const [selectedInvoice, setSelectedInvoice] = useState<ExtendedInvoice | null>(null);
   const [isDetailsOpen, setIsDetailsOpen] = useState(true);
 
-  // Create Bill modal
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  // Void confirmation
+  const [voidCandidate, setVoidCandidate] = useState<ExtendedInvoice | null>(null);
+  const [voidBusy, setVoidBusy] = useState(false);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   // Fetch invoices on criteria change
@@ -82,6 +94,7 @@ export function InvoicesPage() {
       const res = await invoiceClient.list({
         tab: activeTab,
         q: searchQuery,
+        farmerId: farmerIdFilter || undefined,
         dateRange,
         machinery,
         village,
@@ -97,15 +110,23 @@ export function InvoicesPage() {
       });
       if (res.counts) {
         setCounts(res.counts);
+      } else {
+        setCounts({
+          all: res.total,
+          paid: extendedItems.filter((i) => i.status === "PAID").length,
+          pending: extendedItems.filter((i) => i.status === "UNPAID").length,
+          partial: extendedItems.filter((i) => i.status === "PARTIAL").length,
+        });
       }
 
-      // If no invoice is selected, or current selected isn't in view, default to first invoice (KMM-1058)
       if (extendedItems.length > 0) {
         setSelectedInvoice((prev) => {
           if (!prev) return extendedItems[0];
           const exists = extendedItems.find((i) => i.id === prev.id);
           return exists || extendedItems[0];
         });
+      } else {
+        setSelectedInvoice(null);
       }
 
       setError(false);
@@ -115,10 +136,19 @@ export function InvoicesPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, searchQuery, dateRange, machinery, village, status, page, pageSize]);
+  }, [activeTab, searchQuery, farmerIdFilter, dateRange, machinery, village, status, page, pageSize]);
 
   useEffect(() => {
-    loadInvoices();
+    void loadInvoices();
+  }, [loadInvoices]);
+
+  useEffect(() => {
+    return subscribeDataSync(
+      ["invoices", "payments", "jobs", "farmers"],
+      () => {
+        void loadInvoices();
+      },
+    );
   }, [loadInvoices]);
 
   // Handlers
@@ -157,12 +187,16 @@ export function InvoicesPage() {
       `Thank you for using our farm machinery services!`;
 
     const phone = inv.farmerPhone?.replace(/[^0-9]/g, "") || "919876543210";
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, "_blank");
+    window.open(
+      `https://wa.me/${phone}?text=${encodeURIComponent(message)}`,
+      "_blank",
+      "noopener,noreferrer",
+    );
     showToast(`Shared Invoice ${inv.invoiceNumber} via WhatsApp`);
   };
 
   const handleShare = (inv: ExtendedInvoice) => {
-    const text = `Invoice ${inv.invoiceNumber} - ${inv.farmerSnapshot.name} - ₹${(inv.totalPaise / 100).toLocaleString("en-IN")}`;
+    const text = `Invoice ${inv.invoiceNumber} - ${inv.farmerSnapshot.name} - ${money(inv.totalPaise)}`;
     if (navigator.share) {
       navigator.share({ title: `Invoice ${inv.invoiceNumber}`, text }).catch(() => {});
     } else {
@@ -171,28 +205,24 @@ export function InvoicesPage() {
     }
   };
 
-  const handlePrint = (inv: ExtendedInvoice) => {
+  const handlePrint = () => {
     window.print();
   };
 
-  const handleVoidInvoice = async (inv: ExtendedInvoice) => {
-    if (window.confirm(`Are you sure you want to void Bill ${inv.invoiceNumber}?`)) {
-      try {
-        await invoiceClient.void(inv.id, "Voided by user");
-        showToast(`Bill ${inv.invoiceNumber} voided.`);
-        loadInvoices();
-      } catch (e) {
-        console.error(e);
-      }
+  const confirmVoidInvoice = async () => {
+    if (!voidCandidate) return;
+    setVoidBusy(true);
+    try {
+      await invoiceClient.void(voidCandidate.id, "Voided by user");
+      showToast(`Bill ${voidCandidate.invoiceNumber} voided.`);
+      setVoidCandidate(null);
+      loadInvoices();
+    } catch (e) {
+      console.error(e);
+      showToast("Could not void bill. Please try again.");
+    } finally {
+      setVoidBusy(false);
     }
-  };
-
-  const handleCreateSuccess = (newInv: ExtendedInvoice) => {
-    setIsCreateModalOpen(false);
-    showToast(`Bill ${newInv.invoiceNumber} generated successfully!`);
-    loadInvoices();
-    setSelectedInvoice(newInv);
-    setIsDetailsOpen(true);
   };
 
   return (
@@ -202,13 +232,17 @@ export function InvoicesPage() {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-20 right-8 z-50 flex items-center gap-2 bg-[#064B35] text-white px-4 py-2.5 rounded-xl shadow-lg animate-fade-in text-sm font-medium">
-          <CheckCircle2 size={18} className="text-emerald-400" />
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-20 right-8 z-50 flex items-center gap-2 bg-[#064B35] text-white px-4 py-2.5 rounded-xl shadow-lg animate-fade-in text-sm font-medium"
+        >
+          <CheckCircle2 size={18} className="text-emerald-400" aria-hidden="true" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* 2. Row 1: Status Tabs & + Create Bill Button matching bills.jpeg */}
+      {/* 2. Row 1: Status Tabs */}
       <InvoiceStatusTabs
         activeTab={activeTab}
         onTabChange={(tab) => {
@@ -216,7 +250,6 @@ export function InvoicesPage() {
           setPage(1);
         }}
         counts={counts}
-        onCreateBill={() => setIsCreateModalOpen(true)}
       />
 
       {/* 3. Row 2: Search & Dropdown Filters matching bills.jpeg */}
@@ -250,8 +283,14 @@ export function InvoicesPage() {
 
       {/* Error state */}
       {error && (
-        <div className="p-4 rounded-xl bg-red-50 text-red-700 border border-red-200 text-sm">
+        <div role="alert" className="p-4 rounded-xl bg-red-50 text-red-700 border border-red-200 text-sm">
           Failed to load bills. Please try again.
+        </div>
+      )}
+
+      {loading && !data && (
+        <div className="py-8 flex justify-center">
+          <Loading />
         </div>
       )}
 
@@ -259,11 +298,11 @@ export function InvoicesPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Column: Unified Invoice Data Table */}
         <div
-          className={`transition-all duration-300 ${
+          className={
             isDetailsOpen && selectedInvoice
               ? "lg:col-span-7 xl:col-span-7"
               : "lg:col-span-12 xl:col-span-12"
-          }`}
+          }
         >
           <InvoiceDataTable
             invoices={(data?.items || []).map(toExtended)}
@@ -278,7 +317,7 @@ export function InvoicesPage() {
             onShareWhatsApp={handleShareWhatsApp}
             onDownloadPdf={handlePrint}
             onPrintInvoice={handlePrint}
-            onVoidInvoice={handleVoidInvoice}
+            onVoidInvoice={(inv) => setVoidCandidate(inv)}
           />
         </div>
 
@@ -296,11 +335,19 @@ export function InvoicesPage() {
         )}
       </div>
 
-      {/* 5. Create Bill Workflow Modal */}
-      <CreateBillModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        onSuccess={handleCreateSuccess}
+      <ConfirmDialog
+        open={Boolean(voidCandidate)}
+        title="Void Bill"
+        description={
+          voidCandidate
+            ? `Void unpaid Bill ${voidCandidate.invoiceNumber} and cancel its linked work record?`
+            : ""
+        }
+        confirmLabel="Void Bill"
+        cancelLabel="Cancel"
+        busy={voidBusy}
+        onConfirm={() => void confirmVoidInvoice()}
+        onCancel={() => !voidBusy && setVoidCandidate(null)}
       />
     </div>
   );
@@ -316,6 +363,8 @@ export function InvoicePage() {
   const [invoice, setInvoice] = useState<Invoice | ExtendedInvoice | null>(null);
   const [error, setError] = useState(false);
   const [reason, setReason] = useState("");
+  const [adjustAmountStr, setAdjustAmountStr] = useState("");
+  const [adjustReason, setAdjustReason] = useState("");
 
   useEffect(() => {
     invoiceClient
@@ -342,6 +391,25 @@ export function InvoicePage() {
     else await navigator.clipboard.writeText(text);
   }
 
+  async function adjustInvoice() {
+    if (!invoice || !invoiceClient.adjust) return;
+    const rupees = parseFloat(adjustAmountStr);
+    if (isNaN(rupees) || rupees <= 0 || adjustReason.trim().length < 3) return;
+    try {
+      const updated = await invoiceClient.adjust(
+        id,
+        Math.round(rupees * 100),
+        adjustReason.trim(),
+      );
+      setInvoice(updated);
+      setAdjustAmountStr("");
+      setAdjustReason("");
+      setError(false);
+    } catch {
+      setError(true);
+    }
+  }
+
   async function voidInvoice() {
     try {
       setInvoice(await invoiceClient.void(id, reason));
@@ -356,6 +424,7 @@ export function InvoicePage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-900">{t("billing.detail")}</h1>
         <button
+          type="button"
           onClick={() => navigate("/invoices")}
           className="text-sm font-semibold text-[#087A32] hover:underline"
         >
@@ -387,19 +456,63 @@ export function InvoicePage() {
           </div>
 
           <div className="divide-y divide-gray-100">
-            {invoice.lines.map((line) => (
-              <div key={line.lineId} className="py-3 flex justify-between items-center">
-                <div>
-                  <h3 className="font-semibold text-gray-800 text-sm">{line.serviceName}</h3>
-                  <p className="text-xs text-gray-500">
-                    {line.quantity} {line.unit} {line.ratePaise ? `@ ${money(line.ratePaise)}` : ""}
-                  </p>
+            {invoice.lines.map((line) => {
+              const lineStatus =
+                line.status ??
+                (invoice.status === "PAID" && invoice.lines.length === 1
+                  ? "PAID"
+                  : (line.paidPaise ?? 0) > 0 && (line.duePaise ?? 0) === 0
+                    ? "PAID"
+                    : (line.paidPaise ?? 0) > 0
+                      ? "PARTIAL"
+                      : "UNPAID");
+              const statusLabel =
+                lineStatus === "PAID"
+                  ? "Paid"
+                  : lineStatus === "PARTIAL"
+                    ? "Partial"
+                    : "Unpaid";
+              return (
+                <div key={line.lineId} className="py-3 flex justify-between items-center gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-semibold text-gray-800 text-sm">{line.serviceName}</h3>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          lineStatus === "PAID"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : lineStatus === "PARTIAL"
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-red-50 text-red-700"
+                        }`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      {line.unit === "HOUR" && line.totalMinutes
+                        ? `${formatDurationLabel(line.totalMinutes)} (${line.quantity} Hours)`
+                        : `${line.quantity} ${line.unit}`}{" "}
+                      {line.ratePaise ? `@ ${money(line.ratePaise)}` : ""}
+                    </p>
+                    {line.unit === "HOUR" && line.startTime && line.endTime && (
+                      <p className="text-[11px] text-gray-500">
+                        {formatTime12h(line.startTime)} – {formatTime12h(line.endTime)}
+                        {line.endsNextDay ? " (Next Day)" : ""}
+                      </p>
+                    )}
+                    {line.paidPaise !== undefined && line.duePaise !== undefined && (line.paidPaise > 0 || invoice.lines.length > 1) && (
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        Paid: {money(line.paidPaise)} • Remaining: {money(line.duePaise)}
+                      </p>
+                    )}
+                  </div>
+                  <span className="font-bold text-gray-900 text-sm shrink-0">
+                    {money(line.amountPaise)}
+                  </span>
                 </div>
-                <span className="font-bold text-gray-900 text-sm">
-                  {money(line.amountPaise)}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="bg-gray-50 p-4 rounded-xl space-y-2 border border-gray-100">
@@ -407,6 +520,12 @@ export function InvoicePage() {
               <span>{t("work.total")}</span>
               <span>{money(invoice.totalPaise)}</span>
             </div>
+            {(invoice.adjustmentPaise ?? 0) > 0 && (
+              <div className="flex justify-between text-xs text-emerald-700 font-medium">
+                <span>Credit / Adjustment ({invoice.adjustmentReason})</span>
+                <span>− {money(invoice.adjustmentPaise ?? 0)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-sm text-amber-700 font-semibold">
               <span>{t("billing.due")}</span>
               <span>{money(invoice.duePaise)}</span>
@@ -427,6 +546,38 @@ export function InvoicePage() {
             <Button onClick={() => window.print()}>{t("billing.print")}</Button>
             <Button onClick={() => void share()}>{t("billing.share")}</Button>
           </div>
+
+          {invoice.lifecycle === "ISSUED" && invoice.duePaise > 0 && invoiceClient.adjust && (
+            <div className="pt-4 border-t border-gray-100 space-y-3">
+              <h3 className="text-sm font-bold text-gray-800">
+                Credit Note / Discount Adjustment
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Field
+                  label="Credit Amount (₹)"
+                  value={adjustAmountStr}
+                  onChange={(e) => setAdjustAmountStr(e.target.value)}
+                />
+                <Field
+                  label="Adjustment Reason"
+                  value={adjustReason}
+                  onChange={(e) => setAdjustReason(e.target.value)}
+                />
+              </div>
+              <Button
+                disabled={
+                  !adjustAmountStr ||
+                  isNaN(parseFloat(adjustAmountStr)) ||
+                  parseFloat(adjustAmountStr) <= 0 ||
+                  parseFloat(adjustAmountStr) * 100 > invoice.duePaise ||
+                  adjustReason.trim().length < 3
+                }
+                onClick={() => void adjustInvoice()}
+              >
+                Apply Credit Adjustment
+              </Button>
+            </div>
+          )}
 
           {invoice.lifecycle === "ISSUED" && invoice.paidPaise === 0 && (
             <div className="pt-4 border-t border-gray-100 space-y-3">

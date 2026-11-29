@@ -96,23 +96,29 @@ export function SettingsPage({
             <div className="settings-fields">
               <Field
                 label={t("settings.businessName")}
+                autoComplete="organization"
                 value={draft.businessName ?? ""}
                 onChange={(event) => update("businessName", event.target.value)}
                 required
               />
               <Field
                 label={t("settings.village")}
+                autoComplete="address-level2"
                 value={draft.village ?? ""}
                 onChange={(event) => update("village", event.target.value)}
                 required
               />
               <Field
                 label={t("settings.phone")}
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
                 value={draft.phone ?? ""}
                 onChange={(event) => update("phone", event.target.value)}
               />
               <Field
                 label={t("settings.address")}
+                autoComplete="street-address"
                 value={draft.address ?? ""}
                 onChange={(event) => update("address", event.target.value)}
               />
@@ -123,6 +129,7 @@ export function SettingsPage({
             <div className="settings-fields">
               <Field
                 label={t("settings.ownerName")}
+                autoComplete="name"
                 value={draft.ownerDisplayName ?? ""}
                 onChange={(event) =>
                   update("ownerDisplayName", event.target.value)
@@ -131,6 +138,9 @@ export function SettingsPage({
               />
               <Field
                 label={t("settings.ownerMobile")}
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
                 value={draft.ownerMobile ?? ""}
                 onChange={(event) => update("ownerMobile", event.target.value)}
               />

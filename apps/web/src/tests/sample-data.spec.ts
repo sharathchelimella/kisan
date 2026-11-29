@@ -1,20 +1,22 @@
 import { expect, test } from "@playwright/test";
 
-test("DEMO data includes a bill and an unbilled multi-service job", async ({
+test("DEMO data starts with auto-billed works, zero unbilled work, and complete Khata statement", async ({
   page,
 }) => {
   test.skip(process.env.VITE_USE_MOCK_API !== "true", "Requires DEMO mode");
   await page.addInitScript(() => localStorage.setItem("kisan-language", "en"));
   await page.goto("/jobs");
-  await expect(page.getByText("3 work records")).toBeVisible();
-  await expect(page.getByText("Lakshmi Devi")).toBeVisible();
+  await expect(page.getByText("5 work records")).toBeVisible();
+  await expect(page.getByText("DEMO Ravi Kumar").first()).toBeVisible();
   await page.goto("/invoices");
-  await expect(page.getByText("KMM-000001")).toBeVisible();
+  await expect(page.getByText("KMM-000001").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "KMM-000005", exact: true })).toBeVisible();
   await page.screenshot({ path: "docs/screenshots/demo-invoices.png", fullPage: true });
-  await page.goto("/jobs/DEMO-work-1003");
-  await expect(page.getByText("DEMO Trolley trip")).toBeVisible();
-  await page.getByRole("button", { name: "Issue bill" }).click();
-  await page.getByRole("link", { name: "View invoice" }).click();
-  await expect(page.getByText("KMM-000002")).toBeVisible();
-  await expect(page.getByText(/4,400/)).toHaveCount(2);
+  await page.goto("/farmers/DEMO-farmer-1");
+  await expect(page.getByText("Chronological Account Statement (Khata)")).toBeVisible();
+  await expect(page.getByText(/23,600/).first()).toBeVisible();
+  await expect(page.getByText(/14,000/).first()).toBeVisible();
+  await expect(page.getByText(/9,600/).first()).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(/unbilled/i);
+  await page.screenshot({ path: "docs/screenshots/demo-farmer-khata.png", fullPage: true });
 });

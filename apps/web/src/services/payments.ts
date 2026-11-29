@@ -1,23 +1,55 @@
 import {
   API_PREFIX,
   AUTH_REQUEST_HEADER,
+  type FarmerReceiptInput,
   type Receipt,
   type ReceiptInput,
   type InvoiceBalance,
 } from "@kisan/contracts";
-import { demoInvoices } from "./invoices";
-import { demoJobs } from "../mocks/jobs";
-import { equipmentDue } from "@kisan/domain";
-import {
-  allDemoPaymentInvoices,
-  getPaymentKpiSummary,
-  getTopOutstandingBalances,
-  initialDemoPaymentReceipts,
-  type DemoPaymentInvoice,
-  type DemoPaymentReceipt,
-} from "../mocks/payment-dataset";
+import { formatDurationLabel, formatTime12h } from "@kisan/domain";
+import { demoDb } from "../mocks/demo-db";
+import { emitDataSync } from "./sync";
+
+export type WorkPaymentHistoryEntry = {
+  receiptId: string;
+  reference?: string;
+  paymentDate: string;
+  createdAt: string;
+  method: "CASH" | "UPI" | "BANK" | "OTHER";
+  amountPaise: number;
+  balanceAfterPaise: number;
+  status: "POSTED" | "REVERSED";
+  lineId?: string;
+  serviceName?: string;
+  note?: string;
+  reversalReason?: string;
+};
+
+export type DueLineItem = {
+  lineId: string;
+  serviceId: string;
+  serviceName: string;
+  equipmentIds: string[];
+  equipmentNames: string[];
+  machineryLabel: string;
+  unit: string;
+  quantity: string;
+  operatingHours?: string;
+  startTime?: string;
+  endTime?: string;
+  endDate?: string;
+  endsNextDay?: boolean;
+  totalMinutes?: number;
+  ratePaise: number;
+  amountPaise: number;
+  paidPaise: number;
+  duePaise: number;
+  status: "UNPAID" | "PARTIAL" | "PAID";
+  previousPayments: WorkPaymentHistoryEntry[];
+};
 
 export type DueItem = InvoiceBalance & {
+  jobId?: string;
   farmerId: string;
   farmerName: string;
   village: string;
@@ -25,6 +57,9 @@ export type DueItem = InvoiceBalance & {
   workDescription?: string;
   machineryTools?: string;
   areaLabel?: string;
+  lines?: DueLineItem[];
+  previousPayments?: WorkPaymentHistoryEntry[];
+  hasUnattributedPayments?: boolean;
   estimatedEquipmentDuePaise?: number;
 };
 
@@ -59,7 +94,11 @@ export interface PaymentKpiSummary {
   pendingPercent: number;
 }
 
-export type PaymentResult = { receipt: Receipt; invoice: InvoiceBalance };
+export type PaymentResult = {
+  receipt: Receipt;
+  invoice: InvoiceBalance;
+  invoices?: InvoiceBalance[];
+};
 
 export interface PaymentClient {
   dues(
@@ -85,20 +124,12 @@ export interface PaymentClient {
     pageSize: number;
   }>;
   post(input: ReceiptInput, key: string): Promise<PaymentResult>;
+  postFarmer?(input: FarmerReceiptInput, key: string): Promise<PaymentResult>;
   reverse(id: string, reason: string): Promise<PaymentResult>;
   get(id: string): Promise<Receipt | null>;
   summary?(): Promise<PaymentKpiSummary>;
   outstandingBalances?(): Promise<OutstandingFarmerItem[]>;
 }
-
-const balance = (invoice: (typeof demoInvoices)[number]): InvoiceBalance => ({
-  invoiceId: invoice.id,
-  invoiceNumber: invoice.invoiceNumber,
-  totalPaise: invoice.totalPaise,
-  paidPaise: invoice.paidPaise,
-  duePaise: invoice.duePaise,
-  status: invoice.status,
-});
 
 const http: PaymentClient = {
   async dues(query) {
@@ -134,7 +165,26 @@ const http: PaymentClient = {
       body: JSON.stringify(input),
     });
     if (!res.ok) throw new Error("Payment rejected");
-    return (await res.json()).data;
+    const result = (await res.json()).data as PaymentResult;
+    emitDataSync("payments");
+    emitDataSync("invoices");
+    return result;
+  },
+  async postFarmer(input, key) {
+    const res = await fetch(`${API_PREFIX}/payments/farmer`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        [AUTH_REQUEST_HEADER]: "1",
+        "Idempotency-Key": key,
+      },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) throw new Error("Farmer payment rejected");
+    const result = (await res.json()).data as PaymentResult;
+    emitDataSync("payments");
+    emitDataSync("invoices");
+    return result;
   },
   async reverse(id, reason) {
     const res = await fetch(
@@ -149,7 +199,10 @@ const http: PaymentClient = {
       },
     );
     if (!res.ok) throw new Error("Reversal rejected");
-    return (await res.json()).data;
+    const result = (await res.json()).data as PaymentResult;
+    emitDataSync("payments");
+    emitDataSync("invoices");
+    return result;
   },
   async get(id) {
     const res = await fetch(
@@ -160,277 +213,238 @@ const http: PaymentClient = {
     return (await res.json()).data;
   },
   async summary() {
-    return getPaymentKpiSummary();
+    const res = await fetch(`${API_PREFIX}/payments/summary`);
+    if (!res.ok) throw new Error("Payment summary unavailable");
+    return (await res.json()).data;
   },
   async outstandingBalances() {
-    return getTopOutstandingBalances();
+    const res = await fetch(`${API_PREFIX}/payments/outstanding`);
+    if (!res.ok) throw new Error("Outstanding balances unavailable");
+    return (await res.json()).data;
   },
 };
 
-// In-memory interactive store for demo mode
-let liveReceipts: DemoPaymentReceipt[] = [...initialDemoPaymentReceipts];
-let liveInvoices: DemoPaymentInvoice[] = [...allDemoPaymentInvoices];
-
-const demo: PaymentClient = {
+export const demoPaymentsClient: PaymentClient = {
   async summary() {
-    const totalWorkPaise = liveInvoices.reduce((acc, i) => acc + i.totalPaise, 0);
-    const totalPaidPaise = liveInvoices.reduce((acc, i) => acc + i.paidPaise, 0);
-    const pendingPaise = liveInvoices.reduce((acc, i) => acc + i.duePaise, 0);
-    const totalBills = liveInvoices.length;
-    const paidBills = liveInvoices.filter((i) => i.status === "PAID").length;
-    const pendingBills = totalBills - paidBills;
-
-    const collectionPercent =
-      totalWorkPaise > 0 ? (totalPaidPaise / totalWorkPaise) * 100 : 0;
-    const pendingPercent =
-      totalWorkPaise > 0 ? (pendingPaise / totalWorkPaise) * 100 : 0;
-
-    return {
-      totalWorkPaise,
-      totalPaidPaise,
-      pendingPaise,
-      totalBills,
-      paidBills,
-      pendingBills,
-      collectionPercent: parseFloat(collectionPercent.toFixed(1)),
-      pendingPercent: parseFloat(pendingPercent.toFixed(1)),
-    };
+    return demoDb.payments.summary();
   },
-
   async outstandingBalances() {
-    // Group unpaid/partial invoices by farmer
-    const map = new Map<
-      string,
-      {
-        farmerId: string;
-        farmerName: string;
-        village: string;
-        outstandingPaise: number;
-        pendingBillsCount: number;
-        invoices: string[];
-      }
-    >();
-
-    for (const inv of liveInvoices) {
-      if (inv.duePaise > 0) {
-        const existing = map.get(inv.farmerId) || {
-          farmerId: inv.farmerId,
-          farmerName: inv.farmerName,
-          village: inv.village,
-          outstandingPaise: 0,
-          pendingBillsCount: 0,
-          invoices: [],
-        };
-        existing.outstandingPaise += inv.duePaise;
-        existing.pendingBillsCount += 1;
-        existing.invoices.push(inv.invoiceNumber);
-        map.set(inv.farmerId, existing);
-      }
-    }
-
-    // Top 3 sorted by highest outstanding balance (or exact reference order for the top 3)
-    const sorted = [...map.values()].sort(
-      (a, b) => b.outstandingPaise - a.outstandingPaise,
-    );
-    // Ensure Ramesh, Srinivas, Mallesh appear as in payments.jpeg if in map
-    const ramesh = sorted.find((s) => s.farmerName.includes("Ramesh"));
-    const srinivas = sorted.find((s) => s.farmerName.includes("Srinivas"));
-    const mallesh = sorted.find((s) => s.farmerName.includes("Mallesh"));
-
-    const topList: OutstandingFarmerItem[] = [];
-    if (ramesh) topList.push(ramesh);
-    if (srinivas) topList.push(srinivas);
-    if (mallesh) topList.push(mallesh);
-
-    for (const item of sorted) {
-      if (!topList.some((t) => t.farmerId === item.farmerId)) {
-        topList.push(item);
-      }
-    }
-
-    return topList.slice(0, 3);
+    return demoDb.payments.outstandingBalances();
   },
-
   async dues(query) {
-    let found = liveInvoices.filter((inv) => {
-      if (query.q) {
-        const q = query.q.toLowerCase();
-        const matchesQ =
-          inv.invoiceNumber.toLowerCase().includes(q) ||
-          inv.farmerName.toLowerCase().includes(q) ||
-          inv.village.toLowerCase().includes(q);
-        if (!matchesQ) return false;
-      }
-      if (query.farmerId && inv.farmerId !== query.farmerId) return false;
-      if (query.status && inv.status !== query.status) return false;
-      return true;
-    });
-
-    const items: DueItem[] = found.map((inv) => ({
-      invoiceId: inv.id,
-      invoiceNumber: inv.invoiceNumber,
-      totalPaise: inv.totalPaise,
-      paidPaise: inv.paidPaise,
-      duePaise: inv.duePaise,
-      status: inv.status,
-      farmerId: inv.farmerId,
-      farmerName: inv.farmerName,
-      village: inv.village,
-      workDate: inv.workDate,
-      workDescription: inv.workDescription,
-      machineryTools: inv.machineryTools,
-      areaLabel: inv.areaLabel,
-    }));
-
-    const startIndex = (query.page - 1) * query.pageSize;
-    const sliced = items.slice(startIndex, startIndex + query.pageSize);
-
-    return {
-      items: sliced,
-      total: items.length,
-      totalDuePaise: items.reduce((sum, item) => sum + item.duePaise, 0),
-      page: query.page,
-      pageSize: query.pageSize,
-    };
+    return demoDb.payments.dues(query);
   },
-
   async receipts(query) {
-    let found = [...liveReceipts];
-
-    if (query.farmerId) {
-      found = found.filter((item) => item.farmerId === query.farmerId);
-    }
-    if (query.method && query.method !== "ALL") {
-      found = found.filter((item) => item.method === query.method);
-    }
-    if (query.q) {
-      const q = query.q.toLowerCase();
-      found = found.filter(
-        (item) =>
-          item.farmerName.toLowerCase().includes(q) ||
-          item.invoiceNumber.toLowerCase().includes(q) ||
-          item.workDescription.toLowerCase().includes(q),
-      );
-    }
-
-    const startIndex = (query.page - 1) * query.pageSize;
-    const sliced = found.slice(startIndex, startIndex + query.pageSize);
-
-    return {
-      items: sliced,
-      total: found.length,
-      page: query.page,
-      pageSize: query.pageSize,
-    };
+    return demoDb.payments.receipts(query);
   },
-
   async post(input, key) {
-    // Check idempotency key
-    const previous = liveReceipts.find((item) => (item as any).key === key);
-    if (previous) {
-      const inv = liveInvoices.find((item) => item.id === previous.invoiceId)!;
-      return {
-        receipt: previous,
-        invoice: {
-          invoiceId: inv.id,
-          invoiceNumber: inv.invoiceNumber,
-          totalPaise: inv.totalPaise,
-          paidPaise: inv.paidPaise,
-          duePaise: inv.duePaise,
-          status: inv.status,
-        },
-      };
-    }
-
-    const inv = liveInvoices.find((item) => item.id === input.invoiceId);
-    if (!inv || input.amountPaise <= 0 || input.amountPaise > inv.duePaise) {
-      throw new Error("Payment exceeds due amount or invoice is not found");
-    }
-
-    const paymentType = input.amountPaise >= inv.duePaise ? "Full" : "Partial";
-    const refCode = `REC-${Date.now().toString().slice(-4)}`;
-
-    const newReceipt: DemoPaymentReceipt = {
-      id: `REC-${Date.now()}`,
-      invoiceId: inv.id,
-      farmerId: inv.farmerId,
-      farmerName: inv.farmerName,
-      invoiceNumber: inv.invoiceNumber,
-      workDescription: inv.workDescription,
-      paymentType,
-      amountPaise: input.amountPaise,
-      method: input.method,
-      reference: input.reference || refCode,
-      note: input.note || "Recorded in Payments Manager",
-      paymentDate: input.paymentDate || "18 Jan 2025",
-      status: "POSTED",
-      createdAt: new Date().toISOString(),
-    };
-    (newReceipt as any).key = key;
-
-    liveReceipts.unshift(newReceipt);
-
-    // Update invoice in memory
-    inv.paidPaise += input.amountPaise;
-    inv.duePaise = Math.max(0, inv.duePaise - input.amountPaise);
-    inv.status = inv.duePaise === 0 ? "PAID" : "PARTIAL";
-
-    return {
-      receipt: newReceipt,
-      invoice: {
-        invoiceId: inv.id,
-        invoiceNumber: inv.invoiceNumber,
-        totalPaise: inv.totalPaise,
-        paidPaise: inv.paidPaise,
-        duePaise: inv.duePaise,
-        status: inv.status,
-      },
-    };
+    return demoDb.payments.post(input, key);
   },
-
+  async postFarmer(input, key) {
+    return demoDb.payments.postFarmer(input, key);
+  },
   async reverse(id, reason) {
-    const receipt = liveReceipts.find(
-      (item) => item.id === id && item.status === "POSTED",
-    );
-    if (!receipt) throw new Error("Receipt not found or already reversed");
-
-    const inv = liveInvoices.find((item) => item.id === receipt.invoiceId);
-    receipt.status = "REVERSED";
-    receipt.reversalReason = reason;
-    receipt.reversedAt = new Date().toISOString();
-
-    if (inv) {
-      inv.paidPaise = Math.max(0, inv.paidPaise - receipt.amountPaise);
-      inv.duePaise += receipt.amountPaise;
-      inv.status = inv.paidPaise === 0 ? "UNPAID" : "PARTIAL";
-    }
-
-    return {
-      receipt,
-      invoice: inv
-        ? {
-            invoiceId: inv.id,
-            invoiceNumber: inv.invoiceNumber,
-            totalPaise: inv.totalPaise,
-            paidPaise: inv.paidPaise,
-            duePaise: inv.duePaise,
-            status: inv.status,
-          }
-        : ({} as any),
-    };
+    return demoDb.payments.reverse(id, reason);
   },
-
   async get(id) {
-    const found = liveReceipts.find((item) => item.id === id);
-    if (found) return found;
-    if (id.startsWith("REC") && liveReceipts.length > 0) {
-      return liveReceipts[0];
-    }
-    return null;
+    return demoDb.payments.get(id);
   },
 };
 
 export const paymentClient =
   import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === "true"
-    ? demo
+    ? demoPaymentsClient
     : http;
+
+export type SelectedWorkOption = {
+  key: string;
+  invoice: DueItem;
+  line?: DueLineItem;
+  invoiceId: string;
+  invoiceNumber: string;
+  jobId?: string;
+  lineId?: string;
+  farmerId: string;
+  farmerName: string;
+  village: string;
+  serviceName: string;
+  tractorName?: string;
+  implementName?: string;
+  machineryLabel: string;
+  workDate: string;
+  formattedDate: string;
+  quantityLabel: string;
+  rateLabel?: string;
+  ratePaise?: number;
+  totalPaise: number;
+  paidPaise: number;
+  duePaise: number;
+  status: "UNPAID" | "PARTIAL" | "PAID";
+  previousPayments: WorkPaymentHistoryEntry[];
+};
+
+function formatDisplayDate(isoDate: string): string {
+  const parsed = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(parsed);
+}
+
+function formatUnitLabel(unit: string, quantity: string): string {
+  const num = parseFloat(quantity);
+  const singular = num === 1;
+  switch (unit) {
+    case "ACRE":
+      return `${quantity} ${singular ? "Acre" : "Acres"}`;
+    case "HOUR":
+      return `${quantity} ${singular ? "Hour" : "Hours"}`;
+    case "TRIP":
+      return `${quantity} ${singular ? "Trip" : "Trips"}`;
+    default:
+      return `${quantity} ${unit}`;
+  }
+}
+
+function unitShortName(unit: string): string {
+  switch (unit) {
+    case "ACRE":
+      return "Acre";
+    case "HOUR":
+      return "Hour";
+    case "TRIP":
+      return "Trip";
+    default:
+      return unit;
+  }
+}
+
+function splitTractorAndImplement(
+  names: string[],
+  fallbackServiceName: string,
+): { tractorName?: string; implementName?: string; machineryLabel: string } {
+  if (names.length > 0) {
+    const tractor =
+      names.find((n) => /tractor/i.test(n)) ??
+      (names.length >= 2 ? names[0] : undefined);
+    const others = names.filter((n) => n !== tractor);
+    return {
+      tractorName: tractor,
+      implementName: others.length > 0 ? others.join(", ") : undefined,
+      machineryLabel: names.join(" + "),
+    };
+  }
+  const parts = fallbackServiceName
+    .split("+")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return {
+      tractorName: parts[0],
+      implementName: parts.slice(1).join(" + "),
+      machineryLabel: fallbackServiceName,
+    };
+  }
+  return {
+    tractorName: /tractor/i.test(fallbackServiceName)
+      ? fallbackServiceName
+      : undefined,
+    implementName: /tractor/i.test(fallbackServiceName)
+      ? undefined
+      : fallbackServiceName,
+    machineryLabel: fallbackServiceName,
+  };
+}
+
+export function buildWorkOptionsFromDues(dues: DueItem[]): SelectedWorkOption[] {
+  const options: SelectedWorkOption[] = [];
+  for (const inv of dues) {
+    const formattedDate = formatDisplayDate(inv.workDate);
+    if (inv.lines && inv.lines.length > 0) {
+      for (const line of inv.lines) {
+        const machineInfo = splitTractorAndImplement(
+          line.equipmentNames,
+          line.serviceName,
+        );
+        const qtyLabel =
+          line.unit === "FIXED"
+            ? "Fixed Job"
+            : line.unit === "HOUR" && line.totalMinutes
+              ? `${formatDurationLabel(line.totalMinutes)} (${line.quantity} Hrs)${
+                  line.startTime && line.endTime
+                    ? ` · ${formatTime12h(line.startTime)}–${formatTime12h(line.endTime)}${line.endsNextDay ? " Next Day" : ""}`
+                    : ""
+                }`
+              : formatUnitLabel(line.unit, line.quantity);
+        const rateLabel =
+          line.unit === "FIXED"
+            ? `₹${Math.round(line.ratePaise / 100).toLocaleString("en-IN")} Fixed`
+            : `₹${Math.round(line.ratePaise / 100).toLocaleString("en-IN")} per ${unitShortName(line.unit)}`;
+        options.push({
+          key: `${inv.invoiceId}::${line.lineId}`,
+          invoice: inv,
+          line,
+          invoiceId: inv.invoiceId,
+          invoiceNumber: inv.invoiceNumber,
+          jobId: inv.jobId,
+          lineId: line.lineId,
+          farmerId: inv.farmerId,
+          farmerName: inv.farmerName,
+          village: inv.village,
+          serviceName: line.serviceName,
+          tractorName: machineInfo.tractorName,
+          implementName: machineInfo.implementName,
+          machineryLabel: machineInfo.machineryLabel,
+          workDate: inv.workDate,
+          formattedDate,
+          quantityLabel: qtyLabel,
+          rateLabel,
+          ratePaise: line.ratePaise,
+          totalPaise: line.amountPaise,
+          paidPaise: line.paidPaise,
+          duePaise: line.duePaise,
+          status: line.status,
+          previousPayments: line.previousPayments ?? [],
+        });
+      }
+    } else {
+      const status: SelectedWorkOption["status"] =
+        inv.duePaise === 0
+          ? "PAID"
+          : inv.paidPaise > 0
+            ? "PARTIAL"
+            : "UNPAID";
+      const serviceName = inv.workDescription || `Bill #${inv.invoiceNumber}`;
+      const machineInfo = splitTractorAndImplement(
+        inv.machineryTools ? inv.machineryTools.split("+").map((s) => s.trim()) : [],
+        serviceName,
+      );
+      options.push({
+        key: inv.invoiceId,
+        invoice: inv,
+        invoiceId: inv.invoiceId,
+        invoiceNumber: inv.invoiceNumber,
+        jobId: inv.jobId,
+        farmerId: inv.farmerId,
+        farmerName: inv.farmerName,
+        village: inv.village,
+        serviceName,
+        tractorName: machineInfo.tractorName,
+        implementName: machineInfo.implementName,
+        machineryLabel: inv.machineryTools || machineInfo.machineryLabel,
+        workDate: inv.workDate,
+        formattedDate,
+        quantityLabel: inv.areaLabel || "Work Record",
+        totalPaise: inv.totalPaise,
+        paidPaise: inv.paidPaise,
+        duePaise: inv.duePaise,
+        status,
+        previousPayments: inv.previousPayments ?? [],
+      });
+    }
+  }
+  return options;
+}

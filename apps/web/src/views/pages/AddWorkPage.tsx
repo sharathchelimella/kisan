@@ -1,5 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
-import { useTranslation } from "react-i18next";
+import React, { useState, useMemo, useEffect, useId, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -11,20 +10,15 @@ import {
   MapPin,
   Tractor,
   Calendar,
-  Layers,
-  IndianRupee,
-  Calculator,
   FileText,
   ChevronDown,
   Info,
   FileEdit,
   Pencil,
-  Plus,
   CheckCircle2,
   Clock,
   Sparkles,
   ReceiptText,
-  LayoutDashboard,
   RotateCcw,
 } from "lucide-react";
 import {
@@ -33,12 +27,23 @@ import {
   type JobInput,
   type PricingUnit,
 } from "@kisan/contracts";
-import { parseRupees } from "@kisan/domain";
+import {
+  addBusinessDays,
+  calculateWorkDuration,
+  formatDurationLabel,
+  formatTime12h,
+  getServiceSupportedUnits,
+  multiplyHourlyMinutes,
+  multiplyRate,
+  parseRupees,
+  resolveServiceDefaultRatePaise,
+} from "@kisan/domain";
 import { useJobOptions } from "../../controllers/useJobOptions";
 import { jobClient } from "../../services/jobs";
 import { farmersClient } from "../../services/farmers";
 import { AddWorkStepper } from "../components/AddWorkStepper";
 import { AddWorkSummary } from "../components/AddWorkSummary";
+import { TimePickerField } from "../components/TimePickerField";
 import { Loading } from "../components/ui";
 
 // Machinery illustration imports
@@ -55,7 +60,10 @@ interface MachineryOption {
   name: string;
   workType: string;
   unit: PricingUnit;
+  supportedUnits: PricingUnit[];
   defaultRate: number; // ₹
+  acreDefaultRate?: number;
+  hourlyDefaultRate?: number;
   illustration: string;
   secondaryIllustration?: string;
   description: string;
@@ -67,7 +75,9 @@ const MACHINERY_OPTIONS: MachineryOption[] = [
     name: "Tractor + Rotavator",
     workType: "Rotavator (Cultivation)",
     unit: "ACRE",
+    supportedUnits: ["ACRE"],
     defaultRate: 1500,
+    acreDefaultRate: 1500,
     illustration: tractorSvg,
     secondaryIllustration: rotavatorSvg,
     description: "Ideal for seedbed preparation and secondary soil pulverization.",
@@ -77,7 +87,9 @@ const MACHINERY_OPTIONS: MachineryOption[] = [
     name: "Tractor + Plough",
     workType: "Ploughing",
     unit: "ACRE",
+    supportedUnits: ["ACRE"],
     defaultRate: 1200,
+    acreDefaultRate: 1200,
     illustration: tractorSvg,
     secondaryIllustration: ploughSvg,
     description: "Deep soil turning and breaking hardpan for initial season prep.",
@@ -87,7 +99,9 @@ const MACHINERY_OPTIONS: MachineryOption[] = [
     name: "Tractor + Cultivator",
     workType: "Land Preparation",
     unit: "ACRE",
+    supportedUnits: ["ACRE"],
     defaultRate: 1000,
+    acreDefaultRate: 1000,
     illustration: cultivatorSvg,
     description: "Aerates soil, removes weeds and mixes fertilizers effectively.",
   },
@@ -96,7 +110,9 @@ const MACHINERY_OPTIONS: MachineryOption[] = [
     name: "Tractor (General Work)",
     workType: "General Work / Haulage",
     unit: "HOUR",
+    supportedUnits: ["HOUR"],
     defaultRate: 800,
+    hourlyDefaultRate: 800,
     illustration: tractorSvg,
     description: "Hourly haulage, engine-driven water pumping or general field chores.",
   },
@@ -105,6 +121,7 @@ const MACHINERY_OPTIONS: MachineryOption[] = [
     name: "Tractor + Trailer",
     workType: "Mud / Crop Transportation",
     unit: "TRIP",
+    supportedUnits: ["TRIP"],
     defaultRate: 2000,
     illustration: trailerSvg,
     description: "Heavy tipping trolley for agricultural produce, sand and manure transport.",
@@ -114,7 +131,9 @@ const MACHINERY_OPTIONS: MachineryOption[] = [
     name: "Tractor + Disc Harrow",
     workType: "Soil Preparation",
     unit: "ACRE",
+    supportedUnits: ["ACRE"],
     defaultRate: 1400,
+    acreDefaultRate: 1400,
     illustration: harrowSvg,
     description: "Breaks clods and cuts residue following heavy harvesting.",
   },
@@ -133,10 +152,16 @@ const VILLAGES_LIST = [
 ];
 
 export function AddWorkPage() {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const options = useJobOptions();
   const [params] = useSearchParams();
+
+  const workDateId = useId();
+  const villageId = useId();
+  const quantityId = useId();
+  const operatingHoursId = useId();
+  const rateInputId = useId();
+  const notesId = useId();
 
   // Workflow Step: 0: Select Farmer, 1: Choose Machinery, 2: Work Details, 3: Review, 4: Done
   const [step, setStep] = useState<number>(() => {
@@ -164,28 +189,80 @@ export function AddWorkPage() {
   const [unitMode, setUnitMode] = useState<PricingUnit>("ACRE");
   const [quantity, setQuantity] = useState<string>("");
   const [operatingHours, setOperatingHours] = useState<string>("");
+  const [startTime, setStartTime] = useState<string>("");
+  const [endTime, setEndTime] = useState<string>("");
+  const [endsNextDay, setEndsNextDay] = useState<boolean>(false);
   const [pricingMode, setPricingMode] = useState<"DEFAULT_RATE" | "CUSTOM_RATE">("DEFAULT_RATE");
   const [customRate, setCustomRate] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
-  const [fieldLocation, setFieldLocation] = useState<string>("");
 
   // Status & Submission State
   const [workState, setWorkState] = useState<"COMPLETED" | "DRAFT">("COMPLETED");
   const [error, setError] = useState<string>("");
   const [busy, setBusy] = useState<boolean>(false);
   const [savedJob, setSavedJob] = useState<Job | null>(null);
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    idempotencyKeyRef.current = null;
+  }, [farmerId, selectedMachineryId, workDate, village, unitMode, quantity, operatingHours, startTime, endTime, endsNextDay, pricingMode, customRate, notes, workState]);
+
+  const hasUnsavedChanges =
+    step < 4 &&
+    (quantity.trim() !== "" ||
+      startTime !== "" ||
+      endTime !== "" ||
+      notes.trim() !== "" ||
+      customRate.trim() !== "");
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedChanges]);
 
   // Selected machinery details
-  const machineryOptions = useMemo(() => options.services.map((service) => {
-    const template = MACHINERY_OPTIONS.find((item) => item.name === service.name);
-    return { id: service.id, serviceId: service.id, name: service.name,
-      workType: template?.workType ?? service.name, unit: service.unit,
-      defaultRate: service.defaultRatePaise / 100,
-      illustration: template?.illustration ?? tractorSvg,
-      secondaryIllustration: template?.secondaryIllustration,
-      description: template?.description ?? "Configured service using your registered equipment." };
-  }), [options.services]);
-  useEffect(() => { if (machineryOptions.length && !machineryOptions.some((item) => item.id === selectedMachineryId)) { setSelectedMachineryId(machineryOptions[0].id); setUnitMode(machineryOptions[0].unit); setQuantity(machineryOptions[0].unit === "TRIP" || machineryOptions[0].unit === "FIXED" ? "1" : ""); } }, [machineryOptions, selectedMachineryId]);
+  const machineryOptions = useMemo<MachineryOption[]>(
+    () =>
+      options.services.map((service) => {
+        const template = MACHINERY_OPTIONS.find((item) => item.name === service.name);
+        const acrePaise = resolveServiceDefaultRatePaise(service, "ACRE");
+        const hourlyPaise = resolveServiceDefaultRatePaise(service, "HOUR");
+        return {
+          id: service.id,
+          serviceId: service.id,
+          name: service.name,
+          workType: template?.workType ?? service.name,
+          unit: service.unit,
+          supportedUnits: getServiceSupportedUnits(service),
+          defaultRate: service.defaultRatePaise / 100,
+          acreDefaultRate: acrePaise !== undefined ? acrePaise / 100 : undefined,
+          hourlyDefaultRate: hourlyPaise !== undefined ? hourlyPaise / 100 : undefined,
+          illustration: template?.illustration ?? tractorSvg,
+          secondaryIllustration: template?.secondaryIllustration,
+          description: template?.description ?? "Configured service using your registered equipment.",
+        };
+      }),
+    [options.services],
+  );
+  useEffect(() => {
+    if (
+      machineryOptions.length &&
+      !machineryOptions.some((item) => item.id === selectedMachineryId)
+    ) {
+      const first = machineryOptions[0];
+      setSelectedMachineryId(first.id);
+      setUnitMode(first.unit);
+      setQuantity(first.unit === "TRIP" || first.unit === "FIXED" ? "1" : "");
+      setStartTime("");
+      setEndTime("");
+      setEndsNextDay(false);
+    }
+  }, [machineryOptions, selectedMachineryId]);
   const selectedMachinery = useMemo(() => {
     return (
       machineryOptions.find((m) => m.id === selectedMachineryId) ||
@@ -230,20 +307,139 @@ export function AddWorkPage() {
     }
   }, [options.farmers, farmerId]);
 
-  // Calculate Rate & Total
-  const currentRate = useMemo(() => {
-    if (pricingMode === "DEFAULT_RATE") {
-      return selectedMachinery.defaultRate;
+  const selectedDefaultRate = useMemo<number | undefined>(() => {
+    if (unitMode === "ACRE") return selectedMachinery.acreDefaultRate;
+    if (unitMode === "HOUR") return selectedMachinery.hourlyDefaultRate;
+    return unitMode === selectedMachinery.unit ? selectedMachinery.defaultRate : undefined;
+  }, [unitMode, selectedMachinery]);
+
+  const unitSupported = useMemo(
+    () => selectedMachinery.supportedUnits.includes(unitMode),
+    [selectedMachinery.supportedUnits, unitMode],
+  );
+
+  const durationResult = useMemo(() => {
+    if (unitMode !== "HOUR") return null;
+    return calculateWorkDuration({
+      workDate,
+      startTime,
+      endTime,
+      endsNextDay,
+    });
+  }, [unitMode, workDate, startTime, endTime, endsNextDay]);
+
+  const parsedCustomRate = useMemo(() => {
+    const cleaned = customRate.replace(/,/g, "").trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+      return { valid: false, paise: 0, rupees: 0 };
     }
-    const parsed = parseFloat(customRate.replace(/,/g, ""));
-    return isNaN(parsed) ? 0 : parsed;
-  }, [pricingMode, selectedMachinery.defaultRate, customRate]);
+    try {
+      const paise = parseRupees(cleaned);
+      return { valid: paise > 0, paise, rupees: paise / 100 };
+    } catch {
+      return { valid: false, paise: 0, rupees: 0 };
+    }
+  }, [customRate]);
+
+  // Calculate Rate & Total independently per billing unit
+  const currentRatePaise = useMemo(() => {
+    if (pricingMode === "DEFAULT_RATE") {
+      return selectedDefaultRate !== undefined ? Math.round(selectedDefaultRate * 100) : 0;
+    }
+    return parsedCustomRate.valid ? parsedCustomRate.paise : 0;
+  }, [pricingMode, selectedDefaultRate, parsedCustomRate]);
+
+  const currentRate = currentRatePaise / 100;
 
   const currentTotalPaise = useMemo(() => {
-    const qty = parseFloat(quantity);
-    if (isNaN(qty) || qty <= 0) return 0;
-    return Math.round(qty * currentRate * 100);
-  }, [quantity, currentRate]);
+    if (!unitSupported || currentRatePaise <= 0) return 0;
+    if (unitMode === "HOUR") {
+      if (!durationResult?.valid) return 0;
+      return multiplyHourlyMinutes(durationResult.totalMinutes, currentRatePaise);
+    }
+    const trimmed = quantity.trim();
+    if (!/^\d+(\.\d+)?$/.test(trimmed) || parseFloat(trimmed) <= 0) return 0;
+    try {
+      return multiplyRate(trimmed, currentRatePaise, unitMode);
+    } catch {
+      return 0;
+    }
+  }, [unitSupported, currentRatePaise, unitMode, durationResult, quantity]);
+
+  const step3ValidationError = useMemo<string | null>(() => {
+    if (!workDate) return "Please choose a work date.";
+    if (!village.trim()) return "Please choose a village or location.";
+    if (!unitSupported) {
+      return "Selected billing unit is not supported by this machinery service.";
+    }
+    if (unitMode === "HOUR") {
+      if (!startTime) return "Please select a Start Time.";
+      if (!endTime) return "Please select an End Time.";
+      if (!durationResult?.valid) {
+        return durationResult?.error ?? "Please enter a valid start and end time.";
+      }
+    } else {
+      const trimmedQty = quantity.trim();
+      if (!/^\d+(\.\d+)?$/.test(trimmedQty) || parseFloat(trimmedQty) <= 0) {
+        return unitMode === "ACRE"
+          ? "Please enter a valid number of acres greater than zero."
+          : "Please enter a valid quantity greater than zero.";
+      }
+      if (unitMode === "TRIP" && !/^\d+$/.test(trimmedQty)) {
+        return "Transport trips must be a whole number.";
+      }
+      if (unitMode === "ACRE" && operatingHours.trim() !== "") {
+        const opTrim = operatingHours.trim();
+        if (!/^\d+(\.\d+)?$/.test(opTrim) || parseFloat(opTrim) < 0) {
+          return "Actual operating hours must be zero or a positive number.";
+        }
+      }
+    }
+    if (pricingMode === "DEFAULT_RATE" && selectedDefaultRate === undefined) {
+      return `No default ${unitMode === "HOUR" ? "hourly" : "unit"} rate is configured for this service. Switch to Custom Rate.`;
+    }
+    if (pricingMode === "CUSTOM_RATE" && !parsedCustomRate.valid) {
+      return `Please enter a valid rate per ${unitMode === "HOUR" ? "hour" : unitMode === "ACRE" ? "acre" : "unit"} greater than ₹0.`;
+    }
+    if (currentRatePaise <= 0 || currentTotalPaise <= 0) {
+      return "Please enter a valid pricing rate.";
+    }
+    return null;
+  }, [
+    workDate,
+    village,
+    unitSupported,
+    unitMode,
+    startTime,
+    endTime,
+    durationResult,
+    quantity,
+    operatingHours,
+    pricingMode,
+    selectedDefaultRate,
+    parsedCustomRate,
+    currentRatePaise,
+    currentTotalPaise,
+  ]);
+
+  function handleSelectUnitMode(nextUnit: PricingUnit) {
+    if (!selectedMachinery.supportedUnits.includes(nextUnit)) return;
+    setError("");
+    setUnitMode(nextUnit);
+    setCustomRate("");
+    const nextDefault =
+      nextUnit === "ACRE"
+        ? selectedMachinery.acreDefaultRate
+        : nextUnit === "HOUR"
+          ? selectedMachinery.hourlyDefaultRate
+          : nextUnit === selectedMachinery.unit
+            ? selectedMachinery.defaultRate
+            : undefined;
+    setPricingMode(nextDefault !== undefined ? "DEFAULT_RATE" : "CUSTOM_RATE");
+    if (nextUnit === "TRIP" || nextUnit === "FIXED") {
+      setQuantity("1");
+    }
+  }
 
   // Filtered farmers for Step 1
   const filteredFarmers = useMemo(() => {
@@ -290,17 +486,8 @@ export function AddWorkPage() {
       }
       setStep(2);
     } else if (step === 2) {
-      const qty = parseFloat(quantity);
-      if (isNaN(qty) || qty <= 0) {
-        setError("Please enter a valid area / duration.");
-        return;
-      }
-      if (currentRate <= 0) {
-        setError("Please specify a valid pricing rate.");
-        return;
-      }
-      if (!workDate) {
-        setError("Please choose a work date.");
+      if (step3ValidationError) {
+        setError(step3ValidationError);
         return;
       }
       setStep(3);
@@ -320,6 +507,7 @@ export function AddWorkPage() {
 
   // Save work to API
   async function handleSaveWork() {
+    if (busy) return;
     try {
       setBusy(true);
       setError("");
@@ -331,32 +519,62 @@ export function AddWorkPage() {
         throw new Error("No service found in catalog. Please check machinery setup.");
       }
 
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current =
+          typeof crypto !== "undefined" && crypto.randomUUID
+            ? `work-${crypto.randomUUID()}`
+            : `work-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      }
+
       const normalizedDate = workDate;
 
       const input: JobInput = jobInputSchema.parse({
         farmerId: farmerId || options.farmers[0]?.id || "FARM-001",
         workDate: normalizedDate,
         village: village || "Ramakrishnapuram",
-        fieldLocation: fieldLocation || undefined,
         notes: notes || undefined,
         state: workState,
         lines: [
-          {
-            serviceId: matchingService.id,
-            equipmentIds: matchingService.equipmentIds,
-            unit: matchingService.unit,
-            quantity: quantity,
-            ...(operatingHours && { operatingHours }),
-            pricingMode: pricingMode === "CUSTOM_RATE" ? "CUSTOM_RATE" : "DEFAULT_RATE",
-            ...(pricingMode === "CUSTOM_RATE" && {
-              agreedRatePaise: parseRupees(String(currentRate)),
-            }),
-            ...(notes && { reason: notes }),
-          },
+          unitMode === "HOUR" && durationResult?.valid
+            ? {
+                serviceId: matchingService.id,
+                equipmentIds: matchingService.equipmentIds,
+                unit: "HOUR",
+                quantity: durationResult.billableHoursQuantity,
+                operatingHours: durationResult.operatingHoursStr,
+                startTime,
+                endTime,
+                endDate: durationResult.endDate,
+                endsNextDay: durationResult.endsNextDay,
+                startDateTime: durationResult.startDateTime,
+                endDateTime: durationResult.endDateTime,
+                totalMinutes: durationResult.totalMinutes,
+                pricingMode: pricingMode === "CUSTOM_RATE" ? "CUSTOM_RATE" : "DEFAULT_RATE",
+                ...(pricingMode === "CUSTOM_RATE" && {
+                  agreedRatePaise: currentRatePaise,
+                }),
+                ...(notes && { reason: notes }),
+              }
+            : {
+                serviceId: matchingService.id,
+                equipmentIds: matchingService.equipmentIds,
+                unit: unitMode,
+                quantity: quantity.trim(),
+                ...(unitMode === "ACRE" &&
+                  operatingHours.trim() !== "" && {
+                    operatingHours: operatingHours.trim(),
+                  }),
+                pricingMode: pricingMode === "CUSTOM_RATE" ? "CUSTOM_RATE" : "DEFAULT_RATE",
+                ...(pricingMode === "CUSTOM_RATE" && {
+                  agreedRatePaise: currentRatePaise,
+                }),
+                ...(notes && { reason: notes }),
+              },
         ],
       });
 
-      const result = await jobClient.save(input);
+      const result = await jobClient.save(input, idempotencyKeyRef.current);
+      idempotencyKeyRef.current = null;
       setSavedJob(result);
       setStep(4); // Move to Done view
     } catch (err) {
@@ -384,7 +602,7 @@ export function AddWorkPage() {
           className="w-10 h-10 rounded-full bg-white border border-gray-200 flex items-center justify-center text-gray-700 hover:text-gray-900 hover:bg-gray-50 hover:border-gray-300 shadow-xs transition-colors shrink-0"
           aria-label="Back"
         >
-          <ArrowLeft className="w-5 h-5 text-gray-700 stroke-[2.2]" />
+          <ArrowLeft className="w-5 h-5 text-gray-700 stroke-[2.2]" aria-hidden="true" />
         </button>
 
         <div>
@@ -404,9 +622,9 @@ export function AddWorkPage() {
       {error && (
         <div
           role="alert"
-          className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-center gap-2.5 animate-fadeIn"
+          className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-center gap-2.5 animate-fade-in"
         >
-          <Info className="w-5 h-5 text-red-600 shrink-0" />
+          <Info className="w-5 h-5 text-red-600 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
@@ -414,21 +632,29 @@ export function AddWorkPage() {
       {/* 3. Main Workspace: Two-Column Layout (Step 0 to 3) or Success Card (Step 4) */}
       {step === 4 ? (
         /* STEP 5: SUCCESS & CONFIRMATION */
-        <div className="max-w-2xl mx-auto mt-4 bg-white rounded-2xl border border-gray-200 shadow-sm p-8 text-center animate-fadeIn">
+        <div className="max-w-2xl mx-auto mt-4 bg-white rounded-2xl border border-gray-200 shadow-sm p-8 text-center animate-fade-in">
           <div className="w-18 h-18 mx-auto rounded-full bg-green-100 text-[#16812F] flex items-center justify-center mb-5 ring-8 ring-green-50 shadow-xs">
-            <Check className="w-10 h-10 stroke-[2.5]" />
+            <Check className="w-10 h-10 stroke-[2.5]" aria-hidden="true" />
           </div>
 
           <h2 className="text-2xl font-bold text-gray-900 tracking-tight">
-            Work Recorded Successfully!
+            {savedJob?.invoiceId
+              ? "Work Saved & Bill Generated!"
+              : "Draft Work Saved!"}
           </h2>
           <p className="text-sm text-gray-500 mt-1.5 max-w-md mx-auto">
-            The work details have been saved and added to the farmer's account.
+            {savedJob?.invoiceId
+              ? "Completed work was recorded, the bill was automatically generated, and the farmer account balance was updated."
+              : "Draft saved without creating a bill. Mark it Completed later to auto-generate the bill."}
           </p>
 
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#075C2D] font-semibold text-xs tracking-wider uppercase mt-4">
-            <Sparkles className="w-3.5 h-3.5 text-[#16812F]" />
-            <span>Ref: {savedJob?.id || "New work"}</span>
+            <Sparkles className="w-3.5 h-3.5 text-[#16812F]" aria-hidden="true" />
+            <span>
+              {savedJob?.invoiceNumber
+                ? `Bill ${savedJob.invoiceNumber}`
+                : `Ref: ${savedJob?.id || "New work"}`}
+            </span>
           </div>
 
           {/* Mini Summary Box */}
@@ -436,7 +662,7 @@ export function AddWorkPage() {
             <div className="flex justify-between items-center">
               <span className="text-gray-500">Farmer:</span>
               <span className="font-bold text-gray-900">
-                {selectedFarmer?.name || "Raju Yadav"}
+                {selectedFarmer?.name || "Farmer"}
               </span>
             </div>
             <div className="flex justify-between items-center">
@@ -449,14 +675,48 @@ export function AddWorkPage() {
             </div>
             <div className="flex justify-between items-center">
               <span className="text-gray-500">Work Date:</span>
-              <span className="font-medium text-gray-800">{workDate}</span>
+              <span className="font-medium text-gray-800 tabular-nums">{workDate}</span>
             </div>
-            <div className="flex justify-between items-center pt-2 border-t border-gray-200 font-bold">
-              <span className="text-gray-900">Total Work Value:</span>
+            {savedJob?.lines[0]?.unit === "HOUR" && savedJob.lines[0].totalMinutes && (
+              <>
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Working Hours:</span>
+                  <span className="font-medium text-gray-800 tabular-nums">
+                    {formatTime12h(savedJob.lines[0].startTime)} –{" "}
+                    {formatTime12h(savedJob.lines[0].endTime)}
+                    {savedJob.lines[0].endsNextDay ? " (Next Day)" : ""}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-gray-500">Total Duration:</span>
+                  <span className="font-semibold text-[#075C2D]">
+                    {formatDurationLabel(savedJob.lines[0].totalMinutes)}
+                  </span>
+                </div>
+              </>
+            )}
+            {savedJob?.invoiceNumber && (
+              <div className="flex justify-between items-center">
+                <span className="text-gray-500">Auto Bill #:</span>
+                <span className="font-mono font-bold text-[#075C2D]">
+                  {savedJob.invoiceNumber}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between items-center pt-2 border-t border-gray-200 font-bold tabular-nums">
+              <span className="text-gray-900">Total Amount:</span>
               <span className="text-[#075C2D] text-lg">
                 ₹ {Math.round(currentTotalPaise / 100).toLocaleString("en-IN")}
               </span>
             </div>
+            {savedJob?.updatedFarmerPendingPaise !== undefined && (
+              <div className="flex justify-between items-center text-xs font-semibold tabular-nums text-red-700 pt-1">
+                <span>Updated Farmer Pending Balance:</span>
+                <span>
+                  ₹ {Math.round(savedJob.updatedFarmerPendingPaise / 100).toLocaleString("en-IN")}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Action Buttons */}
@@ -465,29 +725,57 @@ export function AddWorkPage() {
               to="/jobs"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white border border-gray-300 font-semibold text-sm text-gray-700 hover:bg-gray-50 shadow-xs transition-colors"
             >
-              <FileText className="w-4 h-4 text-gray-500" />
+              <FileText className="w-4 h-4 text-gray-500" aria-hidden="true" />
               <span>View Work Records</span>
             </Link>
 
             <button
               type="button"
               onClick={() => {
+                idempotencyKeyRef.current = null;
                 setStep(0);
                 setSavedJob(null);
+                setQuantity(selectedMachinery.unit === "TRIP" || selectedMachinery.unit === "FIXED" ? "1" : "");
+                setOperatingHours("");
+                setStartTime("");
+                setEndTime("");
+                setEndsNextDay(false);
+                setCustomRate("");
+                setPricingMode("DEFAULT_RATE");
+                setNotes("");
               }}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white border border-[#16812F] font-semibold text-sm text-[#16812F] hover:bg-green-50 shadow-xs transition-colors"
             >
-              <RotateCcw className="w-4 h-4 text-[#16812F]" />
+              <RotateCcw className="w-4 h-4 text-[#16812F]" aria-hidden="true" />
               <span>Add Another Work</span>
             </button>
 
-            <Link
-              to={`/invoices`}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#075C2D] font-bold text-sm text-white hover:bg-[#064B24] shadow-sm transition-colors"
-            >
-              <ReceiptText className="w-4 h-4 text-white" />
-              <span>Generate Invoice</span>
-            </Link>
+            {savedJob?.invoiceId ? (
+              <>
+                <Link
+                  to={`/invoices/${encodeURIComponent(savedJob.invoiceId)}`}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white border border-emerald-600 font-semibold text-sm text-[#075C2D] hover:bg-emerald-50 shadow-xs transition-colors"
+                >
+                  <ReceiptText className="w-4 h-4" aria-hidden="true" />
+                  <span>View Generated Bill</span>
+                </Link>
+                <Link
+                  to={`/payments?invoiceId=${encodeURIComponent(savedJob.invoiceId)}&farmerId=${encodeURIComponent(savedJob.farmerId)}`}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#075C2D] font-bold text-sm text-white hover:bg-[#064B24] shadow-sm transition-colors"
+                >
+                  <ReceiptText className="w-4 h-4 text-white" aria-hidden="true" />
+                  <span>Collect Payment</span>
+                </Link>
+              </>
+            ) : (
+              <Link
+                to="/invoices"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#075C2D] font-bold text-sm text-white hover:bg-[#064B24] shadow-sm transition-colors"
+              >
+                <ReceiptText className="w-4 h-4 text-white" aria-hidden="true" />
+                <span>View Bills &amp; Invoices</span>
+              </Link>
+            )}
           </div>
         </div>
       ) : (
@@ -498,11 +786,11 @@ export function AddWorkPage() {
             <div className="bg-white rounded-2xl border border-gray-200/90 shadow-sm p-6 sm:p-7">
               {/* STEP 1: SELECT FARMER */}
               {step === 0 && (
-                <div className="space-y-6 animate-fadeIn">
+                <div className="space-y-6 animate-fade-in">
                   {/* Step Card Header */}
                   <div className="flex items-start gap-3.5 pb-5 border-b border-gray-100">
                     <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#16812F] flex items-center justify-center shrink-0">
-                      <Users className="w-5 h-5" />
+                      <Users className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div>
                       <h2 className="text-lg font-bold text-gray-900 leading-tight">
@@ -517,13 +805,16 @@ export function AddWorkPage() {
                   {/* Search bar & Add Farmer button */}
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                     <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                       <input
                         type="search"
-                        placeholder="Search farmer by name, phone or village..."
+                        name="workFarmerSearch"
+                        autoComplete="off"
+                        aria-label="Search farmers"
+                        placeholder="Search farmer by name, phone or village…"
                         value={farmerSearch}
                         onChange={(e) => setFarmerSearch(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-gray-200 focus:outline-none focus:border-[#16812F] focus:ring-2 focus:ring-green-100 bg-gray-50/50"
+                        className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-gray-200 focus-visible:outline-none focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100 bg-gray-50/50"
                       />
                     </div>
                     <button
@@ -531,7 +822,7 @@ export function AddWorkPage() {
                       onClick={() => setShowQuickAddFarmer(true)}
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#16812F] text-white font-semibold text-xs sm:text-sm hover:bg-[#126b27] shadow-xs transition-colors shrink-0"
                     >
-                      <UserPlus className="w-4 h-4" />
+                      <UserPlus className="w-4 h-4" aria-hidden="true" />
                       <span>Add Farmer</span>
                     </button>
                   </div>
@@ -548,8 +839,9 @@ export function AddWorkPage() {
                         </span>
                         <button
                           type="button"
+                          aria-label="Close quick add farmer"
                           onClick={() => setShowQuickAddFarmer(false)}
-                          className="text-gray-400 hover:text-gray-600"
+                          className="text-gray-400 hover:text-gray-600 p-1 rounded-md transition-colors"
                         >
                           ✕
                         </button>
@@ -557,40 +849,50 @@ export function AddWorkPage() {
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <input
                           type="text"
+                          name="quickFarmerName"
+                          autoComplete="name"
+                          aria-label="Farmer Name"
                           required
                           placeholder="Farmer Name *"
                           value={newFarmerName}
                           onChange={(e) => setNewFarmerName(e.target.value)}
-                          className="px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-[#16812F]"
+                          className="px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg focus-visible:outline-none focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100"
                         />
                         <input
                           type="tel"
+                          inputMode="tel"
+                          name="quickFarmerPhone"
+                          autoComplete="tel"
+                          aria-label="Phone Number"
                           placeholder="Phone Number"
                           value={newFarmerPhone}
                           onChange={(e) => setNewFarmerPhone(e.target.value)}
-                          className="px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-[#16812F]"
+                          className="px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg focus-visible:outline-none focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100"
                         />
                         <input
                           type="text"
+                          name="quickFarmerVillage"
+                          autoComplete="address-level2"
+                          aria-label="Village or Location"
                           placeholder="Village / Location"
                           value={newFarmerVillage}
                           onChange={(e) => setNewFarmerVillage(e.target.value)}
-                          className="px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-[#16812F]"
+                          className="px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg focus-visible:outline-none focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100"
                         />
                       </div>
                       <div className="flex justify-end gap-2 pt-1">
                         <button
                           type="button"
                           onClick={() => setShowQuickAddFarmer(false)}
-                          className="px-3 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-200 rounded-lg"
+                          className="px-3 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
                         >
                           Cancel
                         </button>
                         <button
                           type="submit"
-                          className="px-4 py-1.5 text-xs font-bold text-white bg-[#16812F] rounded-lg hover:bg-[#126b27]"
+                          className="px-4 py-1.5 text-xs font-bold text-white bg-[#16812F] rounded-lg hover:bg-[#126b27] transition-colors"
                         >
-                          Save & Select
+                          Save &amp; Select
                         </button>
                       </div>
                     </form>
@@ -603,23 +905,16 @@ export function AddWorkPage() {
                       const initial = f.name.charAt(0).toUpperCase();
 
                       return (
-                        <div
+                        <button
                           key={f.id}
-                          role="button"
-                          tabIndex={0}
+                          type="button"
+                          aria-pressed={isSelected}
                           onClick={() => {
                             setFarmerId(f.id);
                             setVillage(f.village);
                             setError("");
                           }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              setFarmerId(f.id);
-                              setVillage(f.village);
-                              setError("");
-                            }
-                          }}
-                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all duration-150 relative ${
+                          className={`p-3.5 rounded-xl border text-left cursor-pointer transition-colors duration-150 relative ${
                             isSelected
                               ? "bg-[#E8F8EC] border-[#16812F] ring-1.5 ring-[#16812F] shadow-xs"
                               : "bg-white border-gray-200 hover:border-green-300 hover:bg-green-50/20"
@@ -639,23 +934,23 @@ export function AddWorkPage() {
 
                             {/* Info */}
                             <div className="min-w-0 flex-1 pr-5">
-                              <h4 className="font-bold text-sm text-gray-900 truncate">
+                              <span className="font-bold text-sm text-gray-900 truncate block">
                                 {f.name}
-                              </h4>
+                              </span>
                               {f.mobile && (
-                                <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
-                                  <Phone className="w-3 h-3 text-gray-400" />
+                                <span className="text-xs text-gray-500 flex items-center gap-1 mt-0.5 tabular-nums">
+                                  <Phone className="w-3 h-3 text-gray-400" aria-hidden="true" />
                                   <span>+91 {f.mobile}</span>
-                                </p>
+                                </span>
                               )}
-                              <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5 truncate">
-                                <MapPin className="w-3 h-3 text-gray-400" />
+                              <span className="text-xs text-gray-500 flex items-center gap-1 mt-0.5 truncate">
+                                <MapPin className="w-3 h-3 text-gray-400" aria-hidden="true" />
                                 <span>{f.village}</span>
-                              </p>
+                              </span>
                             </div>
 
                             {/* Selection Radio / Check Circle */}
-                            <div className="absolute top-3.5 right-3.5">
+                            <div className="absolute top-3.5 right-3.5" aria-hidden="true">
                               <div
                                 className={`w-5 h-5 rounded-full flex items-center justify-center border transition-colors ${
                                   isSelected
@@ -667,7 +962,7 @@ export function AddWorkPage() {
                               </div>
                             </div>
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -676,15 +971,15 @@ export function AddWorkPage() {
 
               {/* STEP 2: CHOOSE MACHINERY */}
               {step === 1 && (
-                <div className="space-y-6 animate-fadeIn">
+                <div className="space-y-6 animate-fade-in">
                   {/* Step Card Header */}
                   <div className="flex items-start gap-3.5 pb-5 border-b border-gray-100">
                     <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#16812F] flex items-center justify-center shrink-0">
-                      <Tractor className="w-5 h-5" />
+                      <Tractor className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div>
                       <h2 className="text-lg font-bold text-gray-900 leading-tight">
-                        Choose Machinery & Service
+                        Choose Machinery &amp; Service
                       </h2>
                       <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
                         Select the equipment combination and work type to be deployed
@@ -693,31 +988,39 @@ export function AddWorkPage() {
                   </div>
 
                   {/* Machinery Selection Cards */}
-                  {machineryOptions.length === 0 && <p role="alert">No configured services. Register your equipment and create a service in Machinery &amp; Tools first.</p>}
+                  {machineryOptions.length === 0 && (
+                    <p role="alert">
+                      No configured services. Register your equipment and create a service in Machinery &amp; Tools first.
+                    </p>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {machineryOptions.map((machinery) => {
                       const isSelected = machinery.id === selectedMachineryId;
 
                       return (
-                        <div
+                        <button
                           key={machinery.id}
-                          role="button"
-                          tabIndex={0}
+                          type="button"
+                          aria-pressed={isSelected}
                           onClick={() => {
                             setSelectedMachineryId(machinery.id);
                             setUnitMode(machinery.unit);
                             setQuantity(machinery.unit === "TRIP" || machinery.unit === "FIXED" ? "1" : "");
+                            setOperatingHours("");
+                            setStartTime("");
+                            setEndTime("");
+                            setEndsNextDay(false);
+                            setCustomRate("");
+                            const hasDefaultForUnit =
+                              machinery.unit === "ACRE"
+                                ? machinery.acreDefaultRate !== undefined
+                                : machinery.unit === "HOUR"
+                                  ? machinery.hourlyDefaultRate !== undefined
+                                  : true;
+                            setPricingMode(hasDefaultForUnit ? "DEFAULT_RATE" : "CUSTOM_RATE");
                             setError("");
                           }}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              setSelectedMachineryId(machinery.id);
-                              setUnitMode(machinery.unit);
-                              setQuantity(machinery.unit === "TRIP" || machinery.unit === "FIXED" ? "1" : "");
-                              setError("");
-                            }
-                          }}
-                          className={`rounded-2xl border p-4 text-left cursor-pointer transition-all duration-150 relative ${
+                          className={`rounded-2xl border p-4 text-left cursor-pointer transition-colors duration-150 relative ${
                             isSelected
                               ? "bg-[#E8F8EC] border-[#16812F] ring-1.5 ring-[#16812F] shadow-sm"
                               : "bg-white border-gray-200 hover:border-green-300 hover:bg-green-50/20"
@@ -728,14 +1031,20 @@ export function AddWorkPage() {
                             <img
                               src={machinery.illustration}
                               alt={machinery.name}
+                              width={80}
+                              height={64}
+                              loading="lazy"
                               className="h-16 max-w-[80px] object-contain"
                             />
                             {machinery.secondaryIllustration && (
                               <>
-                                <span className="text-gray-400 font-bold text-sm">+</span>
+                                <span className="text-gray-400 font-bold text-sm" aria-hidden="true">+</span>
                                 <img
                                   src={machinery.secondaryIllustration}
                                   alt=""
+                                  width={80}
+                                  height={64}
+                                  loading="lazy"
                                   className="h-16 max-w-[80px] object-contain"
                                 />
                               </>
@@ -744,17 +1053,17 @@ export function AddWorkPage() {
 
                           {/* Info */}
                           <div className="pr-6">
-                            <h4 className="font-bold text-sm text-gray-900 leading-tight">
+                            <span className="font-bold text-sm text-gray-900 leading-tight block">
                               {machinery.name}
-                            </h4>
-                            <p className="text-xs text-[#075C2D] font-medium mt-0.5">
+                            </span>
+                            <span className="text-xs text-[#075C2D] font-medium mt-0.5 block">
                               {machinery.workType}
-                            </p>
-                            <p className="text-xs text-gray-500 mt-1.5 line-clamp-2">
+                            </span>
+                            <span className="text-xs text-gray-500 mt-1.5 line-clamp-2 block">
                               {machinery.description}
-                            </p>
+                            </span>
 
-                            <div className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-gray-800">
+                            <div className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-xs font-semibold text-gray-800 tabular-nums">
                               <span>Default: ₹ {machinery.defaultRate.toLocaleString("en-IN")}</span>
                               <span className="text-gray-400">/</span>
                               <span className="text-gray-500 lowercase">
@@ -764,7 +1073,7 @@ export function AddWorkPage() {
                           </div>
 
                           {/* Radio Selector Icon */}
-                          <div className="absolute top-4 right-4">
+                          <div className="absolute top-4 right-4" aria-hidden="true">
                             <div
                               className={`w-5 h-5 rounded-full flex items-center justify-center border transition-colors ${
                                 isSelected
@@ -775,7 +1084,7 @@ export function AddWorkPage() {
                               {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
                             </div>
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -784,11 +1093,11 @@ export function AddWorkPage() {
 
               {/* STEP 3: WORK DETAILS (EXACT MATCH TO add work.jpeg) */}
               {step === 2 && (
-                <div className="space-y-5 animate-fadeIn">
+                <div className="space-y-5 animate-fade-in">
                   {/* Step Card Header */}
                   <div className="flex items-start gap-3.5 pb-4 border-b border-gray-100">
                     <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#16812F] flex items-center justify-center shrink-0">
-                      <FileText className="w-5 h-5" />
+                      <FileText className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div>
                       <h2 className="text-lg font-bold text-gray-900 leading-tight">
@@ -804,32 +1113,34 @@ export function AddWorkPage() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {/* Work Date */}
                     <div>
-                      <label className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
+                      <label htmlFor={workDateId} className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
                         Work Date <span className="text-red-500">*</span>
                       </label>
                       <div className="relative">
-                        <Calendar className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Calendar className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                         <input
+                          id={workDateId}
                           type="date"
                           value={workDate}
                           onChange={(e) => setWorkDate(e.target.value)}
                           placeholder="e.g. Jan 26, 2025"
-                          className="w-full pl-10 pr-3 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#16812F] focus:ring-2 focus:ring-green-100"
+                          className="w-full pl-10 pr-3 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus-visible:outline-none focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100"
                         />
                       </div>
                     </div>
 
                     {/* Village / Location */}
                     <div>
-                      <label className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
+                      <label htmlFor={villageId} className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
                         Village / Location <span className="text-red-500">*</span>
                       </label>
                       <div className="relative">
-                        <MapPin className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <MapPin className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                         <select
+                          id={villageId}
                           value={village}
                           onChange={(e) => setVillage(e.target.value)}
-                          className="w-full pl-10 pr-9 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus:outline-none focus:border-[#16812F] focus:ring-2 focus:ring-green-100 appearance-none cursor-pointer"
+                          className="w-full pl-10 pr-9 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-medium text-gray-900 focus-visible:outline-none focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100 appearance-none cursor-pointer"
                         >
                           {VILLAGES_LIST.map((v) => (
                             <option key={v} value={v}>
@@ -840,29 +1151,36 @@ export function AddWorkPage() {
                             <option value={village}>{village}</option>
                           )}
                         </select>
-                        <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                       </div>
                     </div>
                   </div>
 
-                  {/* ROW 2: Area / Duration * & Quantity Input */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* ROW 2: Area / Duration * & Dynamic Acres OR Calculated Duration */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                     {/* Area / Duration Radios */}
                     <div>
-                      <label className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
+                      <span className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
                         Area / Duration <span className="text-red-500">*</span>
-                      </label>
-                      {(unitMode === "TRIP" || unitMode === "FIXED") && <p className="text-sm text-[#075C2D] font-semibold mb-2">{unitMode === "TRIP" ? "Transport trips" : "Fixed service"}</p>}
+                      </span>
+                      {(unitMode === "TRIP" || unitMode === "FIXED") && (
+                        <p className="text-sm text-[#075C2D] font-semibold mb-2">
+                          {unitMode === "TRIP" ? "Transport trips" : "Fixed service"}
+                        </p>
+                      )}
                       <div className="grid grid-cols-2 gap-2.5">
                         {/* Option: Acres (Area) */}
                         <button
                           type="button"
-                          disabled={selectedMachinery.unit !== "ACRE"}
-                          onClick={() => setUnitMode("ACRE")}
-                          className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-sm font-medium transition-all ${
+                          aria-pressed={unitMode === "ACRE"}
+                          disabled={!selectedMachinery.supportedUnits.includes("ACRE")}
+                          onClick={() => handleSelectUnitMode("ACRE")}
+                          className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-sm font-medium transition-colors ${
                             unitMode === "ACRE"
                               ? "bg-[#E5F6E6] border-[#16812F] text-[#075C2D] font-bold"
-                              : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+                              : !selectedMachinery.supportedUnits.includes("ACRE")
+                                ? "bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed opacity-70"
+                                : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50 cursor-pointer"
                           }`}
                         >
                           <div
@@ -882,12 +1200,15 @@ export function AddWorkPage() {
                         {/* Option: Hours */}
                         <button
                           type="button"
-                          disabled={selectedMachinery.unit !== "HOUR"}
-                          onClick={() => setUnitMode("HOUR")}
-                          className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-sm font-medium transition-all ${
+                          aria-pressed={unitMode === "HOUR"}
+                          disabled={!selectedMachinery.supportedUnits.includes("HOUR")}
+                          onClick={() => handleSelectUnitMode("HOUR")}
+                          className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-sm font-medium transition-colors ${
                             unitMode === "HOUR"
                               ? "bg-[#E5F6E6] border-[#16812F] text-[#075C2D] font-bold"
-                              : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+                              : !selectedMachinery.supportedUnits.includes("HOUR")
+                                ? "bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed opacity-70"
+                                : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50 cursor-pointer"
                           }`}
                         >
                           <div
@@ -904,49 +1225,162 @@ export function AddWorkPage() {
                           <span>Hours</span>
                         </button>
                       </div>
+                      {!selectedMachinery.supportedUnits.includes("HOUR") &&
+                        unitMode === "ACRE" && (
+                          <p className="mt-1.5 text-[11px] text-gray-500">
+                            Hourly billing is not configured on this service.
+                          </p>
+                        )}
+                      {!selectedMachinery.supportedUnits.includes("ACRE") &&
+                        unitMode === "HOUR" && (
+                          <p className="mt-1.5 text-[11px] text-gray-500">
+                            Acre billing is not configured on this service.
+                          </p>
+                        )}
                     </div>
 
-                    {/* Numeric Quantity Input */}
-                    <div>
-                      <label className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
-                        {unitMode === "ACRE" ? "Acres" : unitMode === "HOUR" ? "Hours" : unitMode === "TRIP" ? "Trips" : "Quantity"}{" "}
-                        <span className="text-red-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={quantity}
-                          onChange={(e) => setQuantity(e.target.value)}
-                          placeholder="e.g. 3.50"
-                          className="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-semibold text-gray-900 focus:outline-none focus:border-[#16812F] focus:ring-2 focus:ring-green-100"
-                        />
-                        <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-gray-400 lowercase pointer-events-none">
-                          {unitMode === "ACRE" ? "acres" : unitMode === "HOUR" ? "hours" : unitMode === "TRIP" ? "trips" : "unit"}
+                    {/* Right Side: Acres/Trips Input OR Automatically Calculated Total Working Duration */}
+                    {unitMode === "HOUR" ? (
+                      <div>
+                        <span className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
+                          Total Working Duration
                         </span>
+                        <div className="px-3.5 py-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl min-h-[44px] flex items-center justify-between gap-2 tabular-nums">
+                          {durationResult?.valid ? (
+                            <>
+                              <span className="text-sm font-bold text-[#075C2D]">
+                                {durationResult.durationLabel}
+                              </span>
+                              <span className="text-xs font-semibold text-[#16812F] bg-white px-2 py-0.5 rounded-md border border-emerald-200">
+                                {durationResult.billableHoursDisplay} Hours
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-xs font-medium text-gray-500">
+                              Select Start Time and End Time below
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div>
+                        <label
+                          htmlFor={quantityId}
+                          className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5"
+                        >
+                          {unitMode === "ACRE"
+                            ? "Acres"
+                            : unitMode === "TRIP"
+                              ? "Trips"
+                              : "Quantity"}{" "}
+                          <span className="text-red-500">*</span>
+                        </label>
+                        <div className="relative">
+                          <input
+                            id={quantityId}
+                            type="text"
+                            inputMode="decimal"
+                            value={quantity}
+                            onChange={(e) => setQuantity(e.target.value)}
+                            placeholder={unitMode === "TRIP" ? "e.g. 2" : "e.g. 3.50"}
+                            className="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-semibold text-gray-900 tabular-nums focus-visible:outline-none focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100"
+                          />
+                          <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-gray-400 lowercase pointer-events-none">
+                            {unitMode === "ACRE"
+                              ? "acres"
+                              : unitMode === "TRIP"
+                                ? "trips"
+                                : "unit"}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  <label className="block text-xs sm:text-sm font-semibold text-gray-800">Actual operating hours (optional)
-                    <input type="number" min="0" step="0.1" value={operatingHours} onChange={(event) => setOperatingHours(event.target.value)} className="block w-full max-w-xs mt-1.5 px-3.5 py-2.5 bg-white border border-gray-300 rounded-xl text-sm" />
-                  </label>
-                  {/* ROW 3: Pricing * & Rate per Acre (₹) * */}
+                  {/* Dynamic Section: Start/End Time (Hours) OR Optional Operating Hours (Acres) */}
+                  {unitMode === "HOUR" ? (
+                    <div className="p-4 rounded-xl bg-[#F8FAF9] border border-gray-200/90 space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <TimePickerField
+                          label="Start Time"
+                          required
+                          value={startTime}
+                          onChange={(next) => setStartTime(next)}
+                        />
+                        <TimePickerField
+                          label="End Time"
+                          required
+                          value={endTime}
+                          onChange={(next) => setEndTime(next)}
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-gray-800 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={endsNextDay}
+                            onChange={(e) => setEndsNextDay(e.target.checked)}
+                            className="w-4 h-4 rounded border-gray-300 text-[#16812F] accent-[#16812F] cursor-pointer"
+                          />
+                          <span>Ends Next Day (Overnight work)</span>
+                        </label>
+                        <span className="text-xs font-medium text-gray-500 tabular-nums">
+                          {endsNextDay
+                            ? `End Date: ${addBusinessDays(workDate, 1)} (Following Day)`
+                            : `End Date: ${workDate} (Same Day)`}
+                        </span>
+                      </div>
+
+                      {startTime && endTime && durationResult && !durationResult.valid && (
+                        <p role="alert" className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                          {durationResult.error}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    unitMode === "ACRE" && (
+                      <div>
+                        <label
+                          htmlFor={operatingHoursId}
+                          className="block text-xs sm:text-sm font-semibold text-gray-800"
+                        >
+                          Actual operating hours (optional)
+                          <input
+                            id={operatingHoursId}
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            placeholder="e.g. 3.0"
+                            value={operatingHours}
+                            onChange={(event) => setOperatingHours(event.target.value)}
+                            className="block w-full max-w-xs mt-1.5 px-3.5 py-2.5 bg-white border border-gray-300 rounded-xl text-sm tabular-nums focus-visible:outline-none focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100"
+                          />
+                        </label>
+                      </div>
+                    )
+                  )}
+
+                  {/* ROW 3: Pricing * & Dynamic Rate per Acre / Hour (₹) * */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {/* Pricing Mode Radio Cards */}
                     <div>
-                      <label className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
+                      <span className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
                         Pricing <span className="text-red-500">*</span>
-                      </label>
+                      </span>
                       <div className="grid grid-cols-2 gap-2.5">
                         {/* Option: Default Rate */}
                         <button
                           type="button"
+                          aria-pressed={pricingMode === "DEFAULT_RATE"}
+                          disabled={selectedDefaultRate === undefined}
                           onClick={() => setPricingMode("DEFAULT_RATE")}
-                          className={`flex flex-col items-start px-3 py-2 rounded-xl border text-left transition-all ${
+                          className={`flex flex-col items-start px-3 py-2 rounded-xl border text-left transition-colors ${
                             pricingMode === "DEFAULT_RATE"
                               ? "bg-[#E5F6E6] border-[#16812F] text-[#075C2D]"
-                              : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
+                              : selectedDefaultRate === undefined
+                                ? "bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed opacity-70"
+                                : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50 cursor-pointer"
                           }`}
                         >
                           <div className="flex items-center gap-1.5 w-full">
@@ -965,17 +1399,25 @@ export function AddWorkPage() {
                               Default Rate
                             </span>
                           </div>
-                          <span className="text-xs text-gray-500 ml-5 mt-0.5">
-                            ₹ {selectedMachinery.defaultRate.toLocaleString("en-IN")} /{" "}
-                            {selectedMachinery.unit.toLowerCase()}
+                          <span className="text-xs text-gray-500 ml-5 mt-0.5 tabular-nums">
+                            {selectedDefaultRate !== undefined
+                              ? `₹ ${selectedDefaultRate.toLocaleString("en-IN")} / ${
+                                  unitMode === "HOUR"
+                                    ? "Hour"
+                                    : unitMode === "ACRE"
+                                      ? "Acre"
+                                      : unitMode.toLowerCase()
+                                }`
+                              : "Not configured"}
                           </span>
                         </button>
 
                         {/* Option: Custom Rate */}
                         <button
                           type="button"
+                          aria-pressed={pricingMode === "CUSTOM_RATE"}
                           onClick={() => setPricingMode("CUSTOM_RATE")}
-                          className={`flex flex-col items-start px-3 py-2 rounded-xl border text-left transition-all ${
+                          className={`flex flex-col items-start px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
                             pricingMode === "CUSTOM_RATE"
                               ? "bg-[#E5F6E6] border-[#16812F] text-[#075C2D]"
                               : "bg-white border-gray-300 text-gray-700 hover:bg-gray-50"
@@ -990,16 +1432,20 @@ export function AddWorkPage() {
                               }`}
                             >
                               {pricingMode === "CUSTOM_RATE" && (
-                                <Check className="w-2.5 h-2.5 text-white stroke-[3]" />
+                                <Check className="w-2.5 h-2.5 text-white stroke-[3]" aria-hidden="true" />
                               )}
                             </div>
                             <span className="text-xs sm:text-sm font-bold">
                               Custom Rate
                             </span>
                           </div>
-                          <span className="text-xs text-green-800 ml-5 mt-0.5 font-medium">
-                            ₹ {customRate || "1,700"} /{" "}
-                            {unitMode.toLowerCase()}
+                          <span className="text-xs text-green-800 ml-5 mt-0.5 font-medium tabular-nums">
+                            {customRate ? `₹ ${customRate}` : "Enter rate"} /{" "}
+                            {unitMode === "HOUR"
+                              ? "Hour"
+                              : unitMode === "ACRE"
+                                ? "Acre"
+                                : unitMode.toLowerCase()}
                           </span>
                         </button>
                       </div>
@@ -1007,60 +1453,79 @@ export function AddWorkPage() {
 
                     {/* Rate Input */}
                     <div>
-                      <label className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
+                      <label htmlFor={rateInputId} className="block text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
                         {"Rate per " + (unitMode === "ACRE" ? "Acre" : unitMode === "HOUR" ? "Hour" : unitMode === "TRIP" ? "Trip" : "Service") + " (₹)"}{" "}
                         <span className="text-red-500">*</span>
                       </label>
                       <div className="relative">
-                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-gray-400">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-gray-400" aria-hidden="true">
                           ₹
                         </span>
                         <input
+                          id={rateInputId}
                           type="text"
-                          inputMode="numeric"
+                          inputMode="decimal"
+                          placeholder={unitMode === "HOUR" ? "e.g. 800" : "e.g. 1500"}
                           value={
                             pricingMode === "DEFAULT_RATE"
-                              ? selectedMachinery.defaultRate.toLocaleString("en-IN")
+                              ? selectedDefaultRate !== undefined
+                                ? selectedDefaultRate.toLocaleString("en-IN")
+                                : ""
                               : customRate
                           }
                           disabled={pricingMode === "DEFAULT_RATE"}
                           onChange={(e) => setCustomRate(e.target.value)}
-                          className={`w-full pl-8 pr-3.5 py-2.5 border rounded-xl text-sm font-semibold text-gray-900 focus:outline-none ${
+                          className={`w-full pl-8 pr-3.5 py-2.5 border rounded-xl text-sm font-semibold text-gray-900 tabular-nums focus-visible:outline-none ${
                             pricingMode === "DEFAULT_RATE"
                               ? "bg-gray-100 border-gray-300 cursor-not-allowed"
-                              : "bg-white border-gray-300 focus:border-[#16812F] focus:ring-2 focus:ring-green-100"
+                              : "bg-white border-gray-300 focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100"
                           }`}
                         />
                       </div>
                     </div>
                   </div>
 
-                  {/* ROW 4: CALCULATION BANNER matching add work.jpeg */}
-                  <div className="bg-[#DDF5DF] border border-[#BEE7C4] rounded-xl px-4 py-3 flex items-center gap-2.5 text-[#075C2D] font-semibold text-xs sm:text-sm">
-                    <Info className="w-4 h-4 text-[#16812F] shrink-0" />
+                  {selectedDefaultRate === undefined && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800 font-medium">
+                      No default {unitMode === "HOUR" ? "hourly" : "unit"} rate is configured for this machinery service. Enter an authorized Custom Rate above to continue.
+                    </div>
+                  )}
+
+                  {/* ROW 4: DYNAMIC CALCULATION BANNER */}
+                  <div className="bg-[#DDF5DF] border border-[#BEE7C4] rounded-xl px-4 py-3 flex items-center gap-2.5 text-[#075C2D] font-semibold text-xs sm:text-sm tabular-nums">
+                    <Info className="w-4 h-4 text-[#16812F] shrink-0" aria-hidden="true" />
                     <span>
-                      Total Amount = {quantity || "0"} {unitMode.toLowerCase()} × ₹{" "}
-                      {currentRate.toLocaleString("en-IN")} = ₹{" "}
-                      {Math.round(currentTotalPaise / 100).toLocaleString("en-IN")}
+                      {unitMode === "HOUR"
+                        ? durationResult?.valid
+                          ? `Total Amount = ${durationResult.durationLabel} × ₹${currentRate.toLocaleString("en-IN")}/Hour = ₹${Math.round(currentTotalPaise / 100).toLocaleString("en-IN")}`
+                          : "Select valid Start Time, End Time, and Rate per Hour to calculate Total Amount"
+                        : `Total Amount = ${quantity || "0"} ${
+                            unitMode === "ACRE"
+                              ? "Acres"
+                              : unitMode === "TRIP"
+                                ? "Trips"
+                                : unitMode.toLowerCase()
+                          } × ₹${currentRate.toLocaleString("en-IN")} = ₹${Math.round(currentTotalPaise / 100).toLocaleString("en-IN")}`}
                     </span>
                   </div>
 
                   {/* ROW 5: Additional Details (Optional) */}
                   <div>
-                    <label className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
-                      <FileEdit className="w-3.5 h-3.5 text-gray-500" />
+                    <label htmlFor={notesId} className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-gray-800 mb-1.5">
+                      <FileEdit className="w-3.5 h-3.5 text-gray-500" aria-hidden="true" />
                       <span>Additional Details (Optional)</span>
                     </label>
                     <div className="relative">
                       <textarea
+                        id={notesId}
                         rows={3}
                         maxLength={200}
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
-                        placeholder="South field, sandy soil. Extra pass done."
-                        className="w-full p-3 bg-white border border-gray-300 rounded-xl text-sm text-gray-800 focus:outline-none focus:border-[#16812F] focus:ring-2 focus:ring-green-100 placeholder:text-gray-400 resize-none"
+                        placeholder="South field, sandy soil. Extra pass done…"
+                        className="w-full p-3 bg-white border border-gray-300 rounded-xl text-sm text-gray-800 focus-visible:outline-none focus-visible:border-[#16812F] focus-visible:ring-2 focus-visible:ring-green-100 placeholder:text-gray-400 resize-none"
                       />
-                      <span className="absolute right-3 bottom-2.5 text-xs text-gray-400 font-medium">
+                      <span className="absolute right-3 bottom-2.5 text-xs text-gray-400 font-medium tabular-nums">
                         {notes.length} / 200
                       </span>
                     </div>
@@ -1070,15 +1535,15 @@ export function AddWorkPage() {
 
               {/* STEP 4: REVIEW WORK DETAILS */}
               {step === 3 && (
-                <div className="space-y-6 animate-fadeIn">
+                <div className="space-y-6 animate-fade-in">
                   {/* Step Card Header */}
                   <div className="flex items-start gap-3.5 pb-4 border-b border-gray-100">
                     <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#16812F] flex items-center justify-center shrink-0">
-                      <CheckCircle2 className="w-5 h-5" />
+                      <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div>
                       <h2 className="text-lg font-bold text-gray-900 leading-tight">
-                        Review & Confirm Work
+                        Review &amp; Confirm Work
                       </h2>
                       <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
                         Verify all details before saving to records and updating ledger
@@ -1096,13 +1561,13 @@ export function AddWorkPage() {
                         {selectedFarmer?.name || "Raju Yadav"}
                       </h4>
                       <div className="flex items-center gap-3 text-xs text-gray-600 mt-1">
-                        <span className="flex items-center gap-1">
-                          <Phone className="w-3.5 h-3.5 text-gray-400" />
+                        <span className="flex items-center gap-1 tabular-nums">
+                          <Phone className="w-3.5 h-3.5 text-gray-400" aria-hidden="true" />
                           +91 {selectedFarmer?.mobile || "98765 43210"}
                         </span>
-                        <span>•</span>
+                        <span aria-hidden="true">•</span>
                         <span className="flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-gray-400" />
+                          <MapPin className="w-3.5 h-3.5 text-gray-400" aria-hidden="true" />
                           {village}
                         </span>
                       </div>
@@ -1110,9 +1575,9 @@ export function AddWorkPage() {
                     <button
                       type="button"
                       onClick={() => setStep(0)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#16812F] hover:text-[#075C2D] bg-white border border-green-200 px-2.5 py-1 rounded-lg"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#16812F] hover:text-[#075C2D] bg-white border border-green-200 px-2.5 py-1 rounded-lg transition-colors"
                     >
-                      <Pencil className="w-3 h-3" />
+                      <Pencil className="w-3 h-3" aria-hidden="true" />
                       <span>Edit</span>
                     </button>
                   </div>
@@ -1121,7 +1586,7 @@ export function AddWorkPage() {
                   <div className="bg-gray-50/70 border border-gray-200/90 rounded-xl p-4 flex items-start justify-between">
                     <div>
                       <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                        Machinery & Service
+                        Machinery &amp; Service
                       </span>
                       <h4 className="font-bold text-base text-gray-900 mt-1">
                         {selectedMachinery.name}
@@ -1133,9 +1598,9 @@ export function AddWorkPage() {
                     <button
                       type="button"
                       onClick={() => setStep(1)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#16812F] hover:text-[#075C2D] bg-white border border-green-200 px-2.5 py-1 rounded-lg"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#16812F] hover:text-[#075C2D] bg-white border border-green-200 px-2.5 py-1 rounded-lg transition-colors"
                     >
-                      <Pencil className="w-3 h-3" />
+                      <Pencil className="w-3 h-3" aria-hidden="true" />
                       <span>Edit</span>
                     </button>
                   </div>
@@ -1144,9 +1609,9 @@ export function AddWorkPage() {
                   <div className="bg-gray-50/70 border border-gray-200/90 rounded-xl p-4 flex items-start justify-between">
                     <div className="space-y-1.5 flex-1 pr-4">
                       <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                        Work & Pricing
+                        Work &amp; Pricing
                       </span>
-                      <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm text-gray-700 pt-1">
+                      <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm text-gray-700 pt-1 tabular-nums">
                         <div>
                           <span className="text-gray-400 block text-xs">Date:</span>
                           <span className="font-semibold text-gray-900">{workDate}</span>
@@ -1156,11 +1621,24 @@ export function AddWorkPage() {
                           <span className="font-semibold text-gray-900">{village}</span>
                         </div>
                         <div>
-                          <span className="text-gray-400 block text-xs">Quantity:</span>
+                          <span className="text-gray-400 block text-xs">
+                            {unitMode === "HOUR" ? "Duration:" : "Quantity:"}
+                          </span>
                           <span className="font-semibold text-gray-900">
-                            {quantity} {unitMode.toLowerCase()}
+                            {unitMode === "HOUR" && durationResult?.valid
+                              ? `${durationResult.durationLabel} (${durationResult.billableHoursDisplay} hrs)`
+                              : `${quantity} ${unitMode.toLowerCase()}`}
                           </span>
                         </div>
+                        {unitMode === "HOUR" && (
+                          <div>
+                            <span className="text-gray-400 block text-xs">Working Hours:</span>
+                            <span className="font-semibold text-gray-900">
+                              {formatTime12h(startTime)} – {formatTime12h(endTime)}
+                              {endsNextDay ? " (Next Day)" : ""}
+                            </span>
+                          </div>
+                        )}
                         <div>
                           <span className="text-gray-400 block text-xs">Rate:</span>
                           <span className="font-semibold text-gray-900">
@@ -1181,9 +1659,9 @@ export function AddWorkPage() {
                     <button
                       type="button"
                       onClick={() => setStep(2)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#16812F] hover:text-[#075C2D] bg-white border border-green-200 px-2.5 py-1 rounded-lg shrink-0"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#16812F] hover:text-[#075C2D] bg-white border border-green-200 px-2.5 py-1 rounded-lg shrink-0 transition-colors"
                     >
-                      <Pencil className="w-3 h-3" />
+                      <Pencil className="w-3 h-3" aria-hidden="true" />
                       <span>Edit</span>
                     </button>
                   </div>
@@ -1191,12 +1669,13 @@ export function AddWorkPage() {
                   {/* Status Options */}
                   <div className="p-3.5 bg-emerald-50/50 border border-emerald-100 rounded-xl flex items-center justify-between">
                     <div className="flex items-center gap-2 text-xs text-[#075C2D] font-medium">
-                      <Clock className="w-4 h-4 text-[#16812F]" />
+                      <Clock className="w-4 h-4 text-[#16812F]" aria-hidden="true" />
                       <span>Work Status:</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        aria-pressed={workState === "COMPLETED"}
                         onClick={() => setWorkState("COMPLETED")}
                         className={`px-3 py-1 text-xs rounded-lg font-bold transition-colors ${
                           workState === "COMPLETED"
@@ -1208,6 +1687,7 @@ export function AddWorkPage() {
                       </button>
                       <button
                         type="button"
+                        aria-pressed={workState === "DRAFT"}
                         onClick={() => setWorkState("DRAFT")}
                         className={`px-3 py-1 text-xs rounded-lg font-bold transition-colors ${
                           workState === "DRAFT"
@@ -1230,7 +1710,7 @@ export function AddWorkPage() {
                   onClick={handlePrevStep}
                   className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-xl border border-[#16812F] text-[#16812F] font-semibold text-sm hover:bg-green-50 transition-colors shadow-xs"
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   <span>Previous</span>
                 </button>
 
@@ -1238,8 +1718,9 @@ export function AddWorkPage() {
                 {step < 3 ? (
                   <button
                     type="button"
+                    disabled={step === 2 && Boolean(step3ValidationError)}
                     onClick={handleNextStep}
-                    className="inline-flex items-center gap-2 px-7 py-2.5 rounded-xl bg-[#075C2D] hover:bg-[#064B24] text-white font-bold text-sm shadow-sm transition-all"
+                    className="inline-flex items-center gap-2 px-7 py-2.5 rounded-xl bg-[#075C2D] hover:bg-[#064B24] text-white font-bold text-sm shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <span>
                       {step === 0
@@ -1248,21 +1729,21 @@ export function AddWorkPage() {
                         ? "Next: Work Details"
                         : "Next: Review"}
                     </span>
-                    <span>→</span>
+                    <span aria-hidden="true">→</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={handleNextStep}
-                    className="inline-flex items-center gap-2 px-7 py-2.5 rounded-xl bg-[#075C2D] hover:bg-[#064B24] text-white font-bold text-sm shadow-sm transition-all disabled:opacity-50"
+                    className="inline-flex items-center gap-2 px-7 py-2.5 rounded-xl bg-[#075C2D] hover:bg-[#064B24] text-white font-bold text-sm shadow-sm transition-colors disabled:opacity-50"
                   >
                     {busy ? (
-                      <span>Saving Work...</span>
+                      <span>Saving Work…</span>
                     ) : (
                       <>
-                        <span>Confirm & Save Work</span>
-                        <Check className="w-4 h-4 stroke-[2.5]" />
+                        <span>Confirm &amp; Save Work</span>
+                        <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
                       </>
                     )}
                   </button>
@@ -1279,7 +1760,21 @@ export function AddWorkPage() {
               workType={selectedMachinery.workType}
               workDate={workDate}
               unit={unitMode}
-              quantity={quantity}
+              quantity={
+                unitMode === "HOUR"
+                  ? durationResult?.valid
+                    ? durationResult.billableHoursDisplay
+                    : ""
+                  : quantity
+              }
+              startTime={unitMode === "HOUR" ? startTime : undefined}
+              endTime={unitMode === "HOUR" ? endTime : undefined}
+              endsNextDay={unitMode === "HOUR" ? endsNextDay : false}
+              totalMinutes={
+                unitMode === "HOUR" && durationResult?.valid
+                  ? durationResult.totalMinutes
+                  : undefined
+              }
               rate={currentRate}
               totalPaise={currentTotalPaise}
             />

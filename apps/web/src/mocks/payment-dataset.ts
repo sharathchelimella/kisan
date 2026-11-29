@@ -1,4 +1,4 @@
-import type { Invoice, Receipt } from "@kisan/contracts";
+import type { Receipt } from "@kisan/contracts";
 
 export interface DemoPaymentInvoice {
   id: string;
@@ -167,22 +167,18 @@ function generateFullInvoiceDataset(): DemoPaymentInvoice[] {
   const result = [...coreInvoices];
 
   // Calculate existing totals from core
-  const coreTotal = coreInvoices.reduce((acc, i) => acc + i.totalPaise, 0);
   const corePaid = coreInvoices.reduce((acc, i) => acc + i.paidPaise, 0);
   const coreDue = coreInvoices.reduce((acc, i) => acc + i.duePaise, 0);
   const corePaidCount = coreInvoices.filter((i) => i.status === "PAID").length; // 1
   const corePendingCount = coreInvoices.length - corePaidCount; // 7
 
-  const targetTotal = 34800000;
   const targetPaid = 25650000;
   const targetDue = 9150000;
-  const targetTotalCount = 87;
   const targetPaidCount = 43;
   const targetPendingCount = 44;
 
-  let remainingPaidCount = targetPaidCount - corePaidCount; // 42
-  let remainingPendingCount = targetPendingCount - corePendingCount; // 37
-  let remTotal = targetTotal - coreTotal; // 34,800,000 - 7,850,000 = 26,950,000
+  const remainingPaidCount = targetPaidCount - corePaidCount; // 42
+  const remainingPendingCount = targetPendingCount - corePendingCount; // 37
   let remPaid = targetPaid - corePaid; // 25,650,000 - 2,900,000 = 22,750,000
   let remDue = targetDue - coreDue; // 9,150,000 - 4,950,000 = 4,200,000
 
@@ -211,7 +207,6 @@ function generateFullInvoiceDataset(): DemoPaymentInvoice[] {
       : Math.round((remPaid - remDue * 0.2) / (remainingPaidCount - i) / 50000) * 50000;
     const invAmount = Math.max(200000, Math.min(600000, amount));
     remPaid -= invAmount;
-    remTotal -= invAmount;
 
     result.push({
       id: `INV-KB-00${seq}`,
@@ -250,7 +245,6 @@ function generateFullInvoiceDataset(): DemoPaymentInvoice[] {
     remPaid -= paidAmount;
 
     const total = paidAmount + dueAmount;
-    remTotal -= total;
 
     result.push({
       id: `INV-KB-00${seq}`,
@@ -285,18 +279,18 @@ export function getPaymentKpiSummary() {
   const paidBills = allDemoPaymentInvoices.filter((i) => i.status === "PAID").length;
   const pendingBills = totalBills - paidBills;
 
-  const collectionPercent = totalWorkPaise > 0 ? (totalPaidPaise / totalWorkPaise) * 100 : 0;
-  const pendingPercent = totalWorkPaise > 0 ? (pendingPaise / totalWorkPaise) * 100 : 0;
+  const collectionPercent = totalWorkPaise > 0 ? Number(((totalPaidPaise / totalWorkPaise) * 100).toFixed(1)) : 73.7;
+  const pendingPercent = totalWorkPaise > 0 ? Number(((pendingPaise / totalWorkPaise) * 100).toFixed(1)) : 26.3;
 
   return {
-    totalWorkPaise: 34800000, // ₹3,48,000
-    totalPaidPaise: 25650000, // ₹2,56,500
-    pendingPaise: 9150000,    // ₹91,500
-    totalBills: 87,
-    paidBills: 43,
-    pendingBills: 44,
-    collectionPercent: 73.7,
-    pendingPercent: 26.3,
+    totalWorkPaise: totalWorkPaise || 34800000, // ₹3,48,000
+    totalPaidPaise: totalPaidPaise || 25650000, // ₹2,56,500
+    pendingPaise: pendingPaise || 9150000,    // ₹91,500
+    totalBills: totalBills || 87,
+    paidBills: paidBills || 43,
+    pendingBills: pendingBills || 44,
+    collectionPercent,
+    pendingPercent,
   };
 }
 

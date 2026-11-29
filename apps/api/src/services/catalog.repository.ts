@@ -99,6 +99,9 @@ function serviceDto(record: {
   unit: Service["unit"];
   active: boolean;
   defaultRatePaise: number;
+  supportedUnits?: string[] | null;
+  acreRatePaise?: number | null;
+  hourlyRatePaise?: number | null;
   equipmentIds: Types.ObjectId[];
 }): Service {
   return {
@@ -107,6 +110,13 @@ function serviceDto(record: {
     unit: record.unit,
     active: record.active,
     defaultRatePaise: record.defaultRatePaise,
+    ...(record.supportedUnits?.length && {
+      supportedUnits: record.supportedUnits as Service["unit"][],
+    }),
+    ...(record.acreRatePaise != null && { acreRatePaise: record.acreRatePaise }),
+    ...(record.hourlyRatePaise != null && {
+      hourlyRatePaise: record.hourlyRatePaise,
+    }),
     equipmentIds: record.equipmentIds.map((id) => id.toHexString()),
   };
 }

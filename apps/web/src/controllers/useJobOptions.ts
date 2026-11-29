@@ -1,6 +1,7 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { JobFarmerSummary, JobServiceSummary } from "@kisan/contracts";
 import { jobClient } from "../services/jobs";
+import { subscribeDataSync } from "../services/sync";
 
 export function useJobOptions() {
   const [state, setState] = useState<{
@@ -9,6 +10,12 @@ export function useJobOptions() {
     loading: boolean;
     error: boolean;
   }>({ farmers: [], services: [], loading: true, error: false });
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    return subscribeDataSync(["farmers", "equipment", "services"], () =>
+      setRevision((r) => r + 1),
+    );
+  }, []);
   useEffect(() => {
     let current = true;
     void Promise.all([jobClient.farmers(), jobClient.services()]).then(
@@ -24,6 +31,6 @@ export function useJobOptions() {
     return () => {
       current = false;
     };
-  }, []);
+  }, [revision]);
   return state;
 }

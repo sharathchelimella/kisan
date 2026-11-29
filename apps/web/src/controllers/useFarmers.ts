@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { farmersClient } from "../services/farmers";
 import type { FarmerPage, FarmerQuery } from "@kisan/contracts";
+import { subscribeDataSync } from "../services/sync";
 
 export function useFarmers(query: FarmerQuery) {
   const [state, setState] = useState<{
@@ -10,6 +11,11 @@ export function useFarmers(query: FarmerQuery) {
   }>({ loading: true });
   const [revision, refresh] = useState(0);
   const { page, pageSize, q, village, archived } = query;
+  useEffect(() => {
+    return subscribeDataSync(["farmers", "jobs", "invoices", "payments"], () =>
+      refresh((value) => value + 1),
+    );
+  }, []);
   useEffect(() => {
     let active = true;
     setState({ loading: true });

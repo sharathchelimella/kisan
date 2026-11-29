@@ -1,5 +1,5 @@
-import React, { useState, useRef, useEffect } from "react";
-import { Globe, Bell, ChevronDown, User, LogOut, Settings } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { Globe, Bell, ChevronDown, LogOut, Settings } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, Link } from "react-router-dom";
 import { authClient } from "../../services/auth";
@@ -29,8 +29,19 @@ export function PaymentHeaderBanner() {
         setNotifMenuOpen(false);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setLangMenuOpen(false);
+        setProfileMenuOpen(false);
+        setNotifMenuOpen(false);
+      }
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   const currentLang =
@@ -68,6 +79,7 @@ export function PaymentHeaderBanner() {
 
       {/* Center-Right: Realistic Agricultural Landscape Tractor in Farmland fading softly to the left */}
       <div
+        aria-hidden="true"
         className="hidden md:block absolute right-52 lg:right-64 top-0 bottom-0 w-64 lg:w-80 pointer-events-none select-none overflow-hidden"
         style={{
           maskImage: "linear-gradient(to right, transparent 0%, rgba(0,0,0,0.85) 35%, black 100%)",
@@ -76,7 +88,9 @@ export function PaymentHeaderBanner() {
       >
         <img
           src={paymentHeaderTractor}
-          alt="Farmland tractor"
+          alt=""
+          width={320}
+          height={64}
           className="w-full h-full object-cover object-center"
         />
       </div>
@@ -88,17 +102,18 @@ export function PaymentHeaderBanner() {
           <button
             type="button"
             onClick={() => setLangMenuOpen(!langMenuOpen)}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold text-[#17251C] border border-[#E2E8E5] bg-white hover:bg-gray-50 transition-all cursor-pointer shadow-2xs"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold text-[#17251C] border border-[#E2E8E5] bg-white hover:bg-gray-50 transition-colors cursor-pointer shadow-2xs"
+            aria-label={t("language")}
             aria-expanded={langMenuOpen}
             aria-haspopup="true"
           >
-            <Globe size={14} className="text-[#647067]" />
+            <Globe size={14} className="text-[#647067]" aria-hidden="true" />
             <span>{currentLang}</span>
-            <ChevronDown size={13} className="text-gray-400" />
+            <ChevronDown size={13} className="text-gray-400" aria-hidden="true" />
           </button>
 
           {langMenuOpen && (
-            <div className="absolute right-0 mt-2 w-36 bg-white rounded-xl shadow-lg border border-gray-100 py-1.5 z-50 text-xs">
+            <div className="absolute right-0 mt-2 w-36 bg-white rounded-xl shadow-lg border border-gray-100 py-1.5 z-50 text-xs overscroll-contain">
               <button
                 type="button"
                 onClick={() => {
@@ -146,10 +161,21 @@ export function PaymentHeaderBanner() {
             onClick={() => setNotifMenuOpen(!notifMenuOpen)}
             className="relative p-1.5 text-[#647067] hover:text-[#17251C] hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"
             aria-label="Notifications"
+            aria-expanded={notifMenuOpen}
+            aria-haspopup="true"
           >
-            <Bell size={18} />
-            <span className="absolute top-1 right-1 w-2 h-2 bg-[#EA4335] rounded-full ring-2 ring-white" />
+            <Bell size={18} aria-hidden="true" />
+            <span className="absolute top-1 right-1 w-2 h-2 bg-[#EA4335] rounded-full ring-2 ring-white" aria-hidden="true" />
           </button>
+
+          {notifMenuOpen && (
+            <div className="absolute right-0 mt-2 w-72 bg-white text-gray-800 rounded-xl shadow-lg border border-gray-100 p-3 z-50 text-xs overscroll-contain">
+              <div className="pb-2 border-b border-gray-100 font-bold text-gray-900">
+                Notifications
+              </div>
+              <p className="py-3 text-gray-500">No notifications.</p>
+            </div>
+          )}
         </div>
 
         {/* User Profile Pill matching payments.jpeg */}
@@ -167,11 +193,11 @@ export function PaymentHeaderBanner() {
             <span className="hidden sm:inline text-xs font-semibold text-gray-800">
               Kisan Owner
             </span>
-            <ChevronDown size={13} className="text-gray-400" />
+            <ChevronDown size={13} className="text-gray-400" aria-hidden="true" />
           </button>
 
           {profileMenuOpen && (
-            <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-gray-100 py-1.5 z-50 text-xs">
+            <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-gray-100 py-1.5 z-50 text-xs overscroll-contain">
               <div className="px-3 py-2 border-b border-gray-100">
                 <p className="font-semibold text-gray-900">Kisan Owner</p>
                 <p className="text-[11px] text-gray-400">admin@kisanmanager.com</p>
@@ -179,17 +205,17 @@ export function PaymentHeaderBanner() {
               <Link
                 to="/settings"
                 onClick={() => setProfileMenuOpen(false)}
-                className="flex items-center gap-2 px-3 py-2 text-gray-700 hover:bg-gray-50"
+                className="flex items-center gap-2 px-3 py-2 text-gray-700 hover:bg-gray-50 no-underline"
               >
-                <Settings size={14} className="text-gray-400" />
+                <Settings size={14} className="text-gray-400" aria-hidden="true" />
                 <span>Settings</span>
               </Link>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full flex items-center gap-2 px-3 py-2 text-red-600 hover:bg-red-50 text-left font-medium"
+                className="w-full flex items-center gap-2 px-3 py-2 text-red-600 hover:bg-red-50 text-left font-medium transition-colors"
               >
-                <LogOut size={14} />
+                <LogOut size={14} aria-hidden="true" />
                 <span>Sign Out</span>
               </button>
             </div>

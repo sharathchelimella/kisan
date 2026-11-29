@@ -8,13 +8,14 @@ import { Header } from "../components/Header";
 export function LanguagePicker() {
   const { t, i18n } = useTranslation();
   return (
-    <div className="language inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E2E8E5] text-sm font-medium text-[#14251C]">
+    <div className="language inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#E2E8E5] focus-within:ring-2 focus-within:ring-[#15803D]/30 focus-within:border-[#15803D] text-sm font-medium text-[#14251C]">
       <Languages size={16} className="text-[#15803D]" aria-hidden="true" />
       <select
+        name="language"
         aria-label={t("language")}
         value={i18n.resolvedLanguage}
         onChange={(event) => void i18n.changeLanguage(event.target.value)}
-        className="bg-transparent border-none text-xs font-semibold text-[#14251C] outline-none cursor-pointer"
+        className="bg-white border-none text-xs font-semibold text-[#14251C] focus-visible:outline-none cursor-pointer"
       >
         <option value="en" lang="en">
           English

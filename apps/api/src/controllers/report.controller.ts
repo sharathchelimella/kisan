@@ -22,8 +22,14 @@ export function createReportController(
       asOf: raw.asOf ?? date,
       groupBy: raw.groupBy ?? "day",
       farmerId: raw.farmerId,
+      village: raw.village,
       equipmentId: raw.equipmentId,
+      tractorId: raw.tractorId,
+      implementId: raw.implementId,
       serviceId: raw.serviceId,
+      workStatus: raw.workStatus,
+      invoiceStatus: raw.invoiceStatus,
+      paymentMethod: raw.paymentMethod,
     };
   };
   return {

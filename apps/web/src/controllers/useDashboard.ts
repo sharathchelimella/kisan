@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
 import type { Dashboard } from "@kisan/contracts";
 import { dashboardClient } from "../services/dashboard";
+import { subscribeDataSync } from "../services/sync";
 
 export function useDashboard(query: Pick<Dashboard, "from" | "to" | "asOf">) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const { from, to, asOf } = query;
+
+  useEffect(() => {
+    return subscribeDataSync("all", () => setRevision((r) => r + 1));
+  }, []);
+
   useEffect(() => {
     let active = true;
     if (!from || !to || from > to) {
@@ -16,7 +23,6 @@ export function useDashboard(query: Pick<Dashboard, "from" | "to" | "asOf">) {
       return;
     }
     setLoading(true);
-    setData(null);
     dashboardClient
       .summary({ from, to, asOf })
       .then((value) => {
@@ -34,6 +40,7 @@ export function useDashboard(query: Pick<Dashboard, "from" | "to" | "asOf">) {
     return () => {
       active = false;
     };
-  }, [from, to, asOf]);
+  }, [from, to, asOf, revision]);
+
   return { data, loading, error };
 }

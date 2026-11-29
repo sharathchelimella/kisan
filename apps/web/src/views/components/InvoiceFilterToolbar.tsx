@@ -49,13 +49,17 @@ export function InvoiceFilterToolbar({
         <Search
           size={16}
           className="text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+          aria-hidden="true"
         />
         <input
-          type="text"
+          type="search"
+          name="invoiceSearch"
+          autoComplete="off"
+          aria-label="Search by bill number, farmer name, or mobile"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search by bill no., farmer name or mobile..."
-          className="w-full pl-9 pr-4 py-2 bg-white border border-gray-200/90 rounded-xl text-xs sm:text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:border-[#087A32] focus:ring-1 focus:ring-green-100 shadow-2xs"
+          placeholder="Search by bill no., farmer name or mobile…"
+          className="w-full pl-9 pr-4 py-2 bg-white border border-gray-200/90 rounded-xl text-xs sm:text-sm text-gray-900 placeholder:text-gray-400 focus-visible:outline-none focus-visible:border-[#087A32] focus-visible:ring-2 focus-visible:ring-green-100 shadow-2xs"
         />
       </div>
 
@@ -63,12 +67,14 @@ export function InvoiceFilterToolbar({
       <div className="flex items-center gap-2 flex-wrap">
         {/* Date Range Dropdown */}
         <div className="relative">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200/90 rounded-xl text-xs font-semibold text-gray-700 shadow-2xs hover:border-gray-300 transition-all cursor-pointer">
-            <Calendar size={14} className="text-[#087A32] shrink-0" />
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200/90 rounded-xl text-xs font-semibold text-gray-700 shadow-2xs hover:border-gray-300 focus-within:border-[#087A32] focus-within:ring-2 focus-within:ring-green-100 transition-colors cursor-pointer">
+            <Calendar size={14} className="text-[#087A32] shrink-0" aria-hidden="true" />
             <select
+              name="invoiceDateRange"
+              aria-label="Filter by date range"
               value={dateRange}
               onChange={(e) => onDateRangeChange(e.target.value)}
-              className="bg-transparent border-none text-xs font-semibold text-gray-700 outline-none cursor-pointer pr-4 appearance-none"
+              className="bg-white border-none text-xs font-semibold text-gray-700 focus-visible:outline-none cursor-pointer pr-4 appearance-none"
             >
               <option value="ALL">Date Range</option>
               <option value="TODAY">Today</option>
@@ -78,18 +84,20 @@ export function InvoiceFilterToolbar({
               <option value="3_MONTHS">Last 3 Months</option>
               <option value="THIS_YEAR">This Year</option>
             </select>
-            <ChevronDown size={13} className="text-gray-400 absolute right-2 pointer-events-none" />
+            <ChevronDown size={13} className="text-gray-400 absolute right-2 pointer-events-none" aria-hidden="true" />
           </div>
         </div>
 
         {/* Machinery Dropdown */}
         <div className="relative">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200/90 rounded-xl text-xs font-semibold text-gray-700 shadow-2xs hover:border-gray-300 transition-all cursor-pointer">
-            <Tractor size={14} className="text-[#087A32] shrink-0" />
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200/90 rounded-xl text-xs font-semibold text-gray-700 shadow-2xs hover:border-gray-300 focus-within:border-[#087A32] focus-within:ring-2 focus-within:ring-green-100 transition-colors cursor-pointer">
+            <Tractor size={14} className="text-[#087A32] shrink-0" aria-hidden="true" />
             <select
+              name="invoiceMachinery"
+              aria-label="Filter by machinery"
               value={machinery}
               onChange={(e) => onMachineryChange(e.target.value)}
-              className="bg-transparent border-none text-xs font-semibold text-gray-700 outline-none cursor-pointer pr-4 appearance-none"
+              className="bg-white border-none text-xs font-semibold text-gray-700 focus-visible:outline-none cursor-pointer pr-4 appearance-none"
             >
               {machineryOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -97,18 +105,20 @@ export function InvoiceFilterToolbar({
                 </option>
               ))}
             </select>
-            <ChevronDown size={13} className="text-gray-400 absolute right-2 pointer-events-none" />
+            <ChevronDown size={13} className="text-gray-400 absolute right-2 pointer-events-none" aria-hidden="true" />
           </div>
         </div>
 
         {/* Village Dropdown */}
         <div className="relative">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200/90 rounded-xl text-xs font-semibold text-gray-700 shadow-2xs hover:border-gray-300 transition-all cursor-pointer">
-            <MapPin size={14} className="text-[#087A32] shrink-0" />
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200/90 rounded-xl text-xs font-semibold text-gray-700 shadow-2xs hover:border-gray-300 focus-within:border-[#087A32] focus-within:ring-2 focus-within:ring-green-100 transition-colors cursor-pointer">
+            <MapPin size={14} className="text-[#087A32] shrink-0" aria-hidden="true" />
             <select
+              name="invoiceVillage"
+              aria-label="Filter by village"
               value={village}
               onChange={(e) => onVillageChange(e.target.value)}
-              className="bg-transparent border-none text-xs font-semibold text-gray-700 outline-none cursor-pointer pr-4 appearance-none"
+              className="bg-white border-none text-xs font-semibold text-gray-700 focus-visible:outline-none cursor-pointer pr-4 appearance-none"
             >
               {villageOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -116,24 +126,26 @@ export function InvoiceFilterToolbar({
                 </option>
               ))}
             </select>
-            <ChevronDown size={13} className="text-gray-400 absolute right-2 pointer-events-none" />
+            <ChevronDown size={13} className="text-gray-400 absolute right-2 pointer-events-none" aria-hidden="true" />
           </div>
         </div>
 
         {/* Status Dropdown */}
         <div className="relative">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200/90 rounded-xl text-xs font-semibold text-gray-700 shadow-2xs hover:border-gray-300 transition-all cursor-pointer">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200/90 rounded-xl text-xs font-semibold text-gray-700 shadow-2xs hover:border-gray-300 focus-within:border-[#087A32] focus-within:ring-2 focus-within:ring-green-100 transition-colors cursor-pointer">
             <select
+              name="invoiceStatus"
+              aria-label="Filter by payment status"
               value={status}
               onChange={(e) => onStatusChange(e.target.value)}
-              className="bg-transparent border-none text-xs font-semibold text-gray-700 outline-none cursor-pointer pr-4 appearance-none"
+              className="bg-white border-none text-xs font-semibold text-gray-700 focus-visible:outline-none cursor-pointer pr-4 appearance-none"
             >
               <option value="ALL">Status</option>
               <option value="PAID">Paid</option>
               <option value="PENDING">Pending</option>
               <option value="PARTIAL">Partially Paid</option>
             </select>
-            <ChevronDown size={13} className="text-gray-400 absolute right-2 pointer-events-none" />
+            <ChevronDown size={13} className="text-gray-400 absolute right-2 pointer-events-none" aria-hidden="true" />
           </div>
         </div>
       </div>

@@ -14,6 +14,12 @@ export type AcceptedJobSnapshot = {
     serviceNameSnapshot: string;
     unit: Invoice["lines"][number]["unit"];
     quantity: string;
+    operatingHours?: string;
+    startTime?: string;
+    endTime?: string;
+    endDate?: string;
+    endsNextDay?: boolean;
+    totalMinutes?: number;
     defaultRateSnapshotPaise: number;
     agreedRatePaise?: number;
     totalPaise: number;
@@ -37,12 +43,23 @@ export interface InvoiceRepository {
     total: number;
     page: number;
     pageSize: number;
+    counts?: { all: number; paid: number; pending: number; partial: number };
   }>;
   get(businessId: string, id: string): Promise<Invoice | null>;
   void(businessId: string, id: string, reason: string): Promise<Invoice | null>;
+  adjust?(
+    businessId: string,
+    id: string,
+    amountPaise: number,
+    reason: string,
+  ): Promise<Invoice | null>;
 }
 export type InvoiceQuery = {
   q?: string;
+  farmerId?: string;
+  village?: string;
+  machinery?: string;
+  tab?: "ALL" | "PAID" | "PENDING" | "PARTIAL";
   status?: Invoice["status"];
   from?: string;
   to?: string;
@@ -70,6 +87,19 @@ export function createInvoiceService(repository: InvoiceRepository) {
     async void(businessId: string, id: string, reason: string) {
       const invoice = await repository.void(businessId, id, reason);
       if (!invoice) throw new InvoiceConflict("Invoice cannot be voided");
+      return invoice;
+    },
+    async adjust(
+      businessId: string,
+      id: string,
+      amountPaise: number,
+      reason: string,
+    ) {
+      if (!repository.adjust)
+        throw new InvoiceConflict("Adjustment unavailable");
+      const invoice = await repository.adjust(businessId, id, amountPaise, reason);
+      if (!invoice)
+        throw new InvoiceConflict("Invoice cannot be adjusted by that amount");
       return invoice;
     },
   };

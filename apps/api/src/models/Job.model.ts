@@ -9,6 +9,13 @@ const lineSchema = new Schema(
     unit: { type: String, required: true },
     quantity: { type: String, required: true },
     operatingHours: String,
+    startTime: String,
+    endTime: String,
+    endDate: String,
+    endsNextDay: Boolean,
+    startDateTime: String,
+    endDateTime: String,
+    totalMinutes: Number,
     pricingMode: { type: String, required: true },
     defaultRateSnapshotPaise: { type: Number, required: true },
     agreedRatePaise: Number,
@@ -34,6 +41,8 @@ const jobSchema = new Schema(
     lines: { type: [lineSchema], required: true },
     totalPaise: { type: Number, required: true },
     invoiceId: { type: Schema.Types.ObjectId, default: null },
+    idempotencyKey: { type: String, required: false },
+    requestFingerprint: { type: String, required: false },
     completedAt: Date,
     createdBy: { type: Schema.Types.ObjectId, required: true },
 
@@ -52,4 +61,8 @@ const jobSchema = new Schema(
 jobSchema.index({ businessId: 1, workDate: -1 });
 jobSchema.index({ businessId: 1, farmerId: 1, workDate: -1 });
 jobSchema.index({ businessId: 1, "lines.serviceId": 1, workDate: -1 });
+jobSchema.index(
+  { businessId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: "string" } } },
+);
 export const JobModel = model("Job", jobSchema);

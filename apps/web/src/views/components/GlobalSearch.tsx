@@ -60,7 +60,7 @@ export function GlobalSearch() {
               id: f.id,
               category: "Farmer",
               title: f.name,
-              subtitle: `Village: ${f.village || "Madhapur"} · Mobile: ${f.mobile || "—"}`,
+              subtitle: `Village: ${f.village || "—"} · Mobile: ${f.mobile || "—"}`,
               url: `/farmers/${f.id}`,
             });
           }
@@ -68,12 +68,17 @@ export function GlobalSearch() {
 
         // 2. Invoices / Bills
         if (invoices.status === "fulfilled" && invoices.value?.items) {
+          const inr = new Intl.NumberFormat("en-IN", {
+            style: "currency",
+            currency: "INR",
+            maximumFractionDigits: 0,
+          });
           for (const inv of invoices.value.items) {
             combined.push({
               id: inv.id,
               category: "Invoice",
               title: `Bill ${inv.invoiceNumber}`,
-              subtitle: `Farmer: ${inv.farmerSnapshot?.name || "Farmer"} · Due: ₹${(inv.duePaise || 0) / 100}`,
+              subtitle: `Farmer: ${inv.farmerSnapshot?.name || "Farmer"} · Due: ${inr.format((inv.duePaise || 0) / 100)}`,
               url: `/invoices/${inv.id}`,
             });
           }
@@ -81,12 +86,17 @@ export function GlobalSearch() {
 
         // 3. Work Records
         if (jobs.status === "fulfilled" && jobs.value?.items) {
+          const inr = new Intl.NumberFormat("en-IN", {
+            style: "currency",
+            currency: "INR",
+            maximumFractionDigits: 0,
+          });
           for (const j of jobs.value.items) {
             combined.push({
               id: j.id,
               category: "Work",
               title: `Work #${j.id.slice(-6)} · ${j.services?.[0] || "Ploughing"}`,
-              subtitle: `Farmer: ${j.farmerName || "Farmer"} · ${j.workDate} · ₹${(j.totalPaise || 0) / 100}`,
+              subtitle: `Farmer: ${j.farmerName || "Farmer"} · ${j.workDate} · ${inr.format((j.totalPaise || 0) / 100)}`,
               url: `/jobs/${j.id}`,
             });
           }
@@ -100,8 +110,8 @@ export function GlobalSearch() {
                 id: eq.id,
                 category: "Machinery",
                 title: eq.name,
-                subtitle: `Kind: ${eq.kind} · Reg: ${eq.serialOrRegistration || "TS-19-TR-1001"}`,
-                url: `/machinery/${eq.id}`,
+                subtitle: `Kind: ${eq.kind}${eq.serialOrRegistration ? ` · Reg: ${eq.serialOrRegistration}` : ""}`,
+                url: `/machinery?equipmentId=${encodeURIComponent(eq.id)}`,
               });
             }
           }
@@ -158,13 +168,13 @@ export function GlobalSearch() {
   const getCategoryIcon = (cat: SearchResultItem["category"]) => {
     switch (cat) {
       case "Farmer":
-        return <User size={13} className="text-purple-600" />;
+        return <User size={13} className="text-purple-600" aria-hidden="true" />;
       case "Invoice":
-        return <Receipt size={13} className="text-blue-600" />;
+        return <Receipt size={13} className="text-blue-600" aria-hidden="true" />;
       case "Work":
-        return <Briefcase size={13} className="text-emerald-600" />;
+        return <Briefcase size={13} className="text-emerald-600" aria-hidden="true" />;
       case "Machinery":
-        return <Tractor size={13} className="text-amber-600" />;
+        return <Tractor size={13} className="text-amber-600" aria-hidden="true" />;
     }
   };
 
@@ -175,9 +185,12 @@ export function GlobalSearch() {
         <Search
           size={16}
           className="absolute left-3.5 text-[#647067] pointer-events-none"
+          aria-hidden="true"
         />
         <input
-          type="text"
+          type="search"
+          name="globalSearch"
+          autoComplete="off"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -188,14 +201,15 @@ export function GlobalSearch() {
             if (query.trim()) setOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Search farmer, bill, or work..."
-          className="w-full pl-9 pr-9 py-2 text-xs md:text-sm rounded-xl border border-[#E3E8E4] bg-white hover:border-[#15803D]/40 focus:border-[#15803D] focus:outline-none focus:ring-1 focus:ring-[#15803D]/20 text-[#17251C] transition-all placeholder:text-[#647067]/70"
+          placeholder="Search farmer, bill, or work…"
+          className="w-full pl-9 pr-9 py-2 text-xs md:text-sm rounded-xl border border-[#E3E8E4] bg-white hover:border-[#15803D]/40 focus-visible:border-[#15803D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/25 text-[#17251C] transition-colors placeholder:text-[#647067]/70"
           aria-label="Global search"
         />
         {loading && (
           <Loader2
             size={14}
-            className="absolute right-3 text-[#15803D] animate-spin"
+            className="absolute right-3 text-[#15803D] animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
           />
         )}
         {!loading && query && (
@@ -206,20 +220,23 @@ export function GlobalSearch() {
               setResults([]);
               setOpen(false);
             }}
-            className="absolute right-2.5 p-1 text-[#647067] hover:text-[#17251C] rounded-md"
+            className="absolute right-2.5 p-1 text-[#647067] hover:text-[#17251C] rounded-md transition-colors"
             aria-label="Clear search"
           >
-            <X size={14} />
+            <X size={14} aria-hidden="true" />
           </button>
         )}
       </div>
 
       {/* Dropdown Menu */}
       {open && query.trim() && (
-        <div className="absolute top-full left-0 right-0 mt-1.5 bg-white rounded-2xl shadow-xl border border-[#E3E8E4] py-2 z-50 overflow-hidden max-h-[380px] overflow-y-auto custom-scrollbar animate-scale-in">
+        <div
+          aria-live="polite"
+          className="absolute top-full left-0 right-0 mt-1.5 bg-white rounded-2xl shadow-xl border border-[#E3E8E4] py-2 z-50 overflow-hidden max-h-[380px] overflow-y-auto overscroll-contain custom-scrollbar animate-scale-in"
+        >
           {results.length === 0 && !loading ? (
             <div className="p-4 text-center text-xs text-[#647067]">
-              No records found for "<span className="font-semibold">{query}</span>"
+              No records found for “<span className="font-semibold">{query}</span>”
             </div>
           ) : (
             <div className="divide-y divide-[#F1F5F3]">
@@ -229,9 +246,8 @@ export function GlobalSearch() {
                   type="button"
                   onClick={() => handleSelect(item)}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between transition-colors ${
-                    selectedIndex === idx ? "bg-emerald-50/70" : "hover:bg-gray-50"
-                  }`}
+                  className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between transition-colors ${selectedIndex === idx ? "bg-emerald-50/70" : "hover:bg-gray-50"
+                    }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="w-6 h-6 rounded-lg bg-[#F8FAF9] border border-[#E3E8E4] flex items-center justify-center flex-shrink-0">
@@ -251,7 +267,7 @@ export function GlobalSearch() {
                       </p>
                     </div>
                   </div>
-                  <ChevronRight size={13} className="text-[#647067] flex-shrink-0 ml-2" />
+                  <ChevronRight size={13} className="text-[#647067] flex-shrink-0 ml-2" aria-hidden="true" />
                 </button>
               ))}
             </div>

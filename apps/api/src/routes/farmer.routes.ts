@@ -28,6 +28,8 @@ export function createFarmerRouter(
   const controller = createFarmerController(createFarmerService(repository));
   router.get("/summary", controller.summary);
   router.get("/", controller.list);
+  router.get("/:id/statement/pdf", controller.statementPdf);
+  router.get("/:id/statement", controller.statement);
   router.get("/:id", controller.get);
   router.use(requireAuthRequest, json({ limit: "16kb" }));
   router.post("/duplicates", controller.matches);

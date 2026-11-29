@@ -1,13 +1,8 @@
 import {
   Coins,
-  CheckCircle2,
   Clock,
   Tractor,
   Wallet,
-  Hourglass,
-  Users,
-  ArrowUp,
-  ArrowDown,
 } from "lucide-react";
 
 export function formatInr(paise: number): string {
@@ -20,6 +15,7 @@ export interface KpiCardProps {
   value: string;
   growth?: number;
   comparisonText?: string;
+  subtitle?: string;
   type: "workValue" | "collections" | "pending" | "utilization";
 }
 
@@ -27,7 +23,8 @@ export function KpiCard({
   title,
   value,
   growth,
-  comparisonText = "vs last month",
+  comparisonText = "vs last period",
+  subtitle,
   type,
 }: KpiCardProps) {
   const isPositive = (growth ?? 0) >= 0;
@@ -63,13 +60,13 @@ export function KpiCard({
 
   return (
     <div
-      className={`rounded-2xl border p-3.5 sm:p-4 shadow-xs transition-all duration-200 flex items-center gap-3.5 md:gap-4 min-h-[110px] ${cardConfig.cardBg}`}
+      className={`rounded-2xl border p-3.5 sm:p-4 shadow-xs transition-shadow duration-200 flex items-center gap-3.5 md:gap-4 min-h-[110px] ${cardConfig.cardBg}`}
     >
       {/* Circular Pastel Icon Container on Left */}
       <div
         className={`w-11 h-11 md:w-12 md:h-12 rounded-full flex items-center justify-center flex-shrink-0 ${cardConfig.iconBg} ${cardConfig.iconColor} shadow-xs`}
       >
-        <Icon size={21} className="stroke-[2.2]" />
+        <Icon size={21} className="stroke-[2.2]" aria-hidden="true" />
       </div>
 
       {/* Content on Right matching Reference Image */}
@@ -78,31 +75,43 @@ export function KpiCard({
           {title}
         </span>
 
-        <span className="text-2xl md:text-[26px] font-extrabold text-[#17251C] tracking-tight leading-tight my-0.5 block truncate">
+        <span
+          className={
+            value === "Not enough data"
+              ? "text-base md:text-lg font-bold text-[#647067] leading-snug my-1 block"
+              : "text-2xl md:text-[26px] font-extrabold text-[#17251C] tracking-tight leading-tight my-0.5 block truncate tabular-nums"
+          }
+        >
           {value}
         </span>
 
         {/* Growth vs Previous Period */}
-        {growth !== undefined && <div className="flex items-center gap-1 text-[11px] md:text-xs">
-          <span
-            className={`font-bold flex items-center ${
-              type === "pending"
-                ? isPositive
-                  ? "text-[#DC2626]"
-                  : "text-[#DC2626]"
-                : isPositive
-                ? "text-[#16883D]"
-                : "text-[#DC2626]"
-            }`}
-          >
-            {isPositive ? (
-              <span className="mr-0.5">↑ +{growth}%</span>
-            ) : (
-              <span className="mr-0.5">↓ {growth}%</span>
-            )}
+        {growth !== undefined ? (
+          <div className="flex items-center gap-1 text-[11px] md:text-xs tabular-nums">
+            <span
+              className={`font-bold flex items-center ${
+                type === "pending"
+                  ? isPositive
+                    ? "text-[#DC2626]"
+                    : "text-[#16883D]"
+                  : isPositive
+                    ? "text-[#16883D]"
+                    : "text-[#DC2626]"
+              }`}
+            >
+              {isPositive ? (
+                <span className="mr-0.5">↑ +{growth}%</span>
+              ) : (
+                <span className="mr-0.5">↓ {growth}%</span>
+              )}
+            </span>
+            <span className="text-[#647067] font-medium">{comparisonText}</span>
+          </div>
+        ) : subtitle ? (
+          <span className="text-[11px] text-[#647067] font-medium block truncate">
+            {subtitle}
           </span>
-          <span className="text-[#647067] font-medium">{comparisonText}</span>
-        </div>}
+        ) : null}
       </div>
     </div>
   );
@@ -117,6 +126,10 @@ export function DashboardKpiRow({
   collectionsGrowth,
   pendingGrowth,
   utilizationGrowth,
+  pendingFarmersCount,
+  completedJobsCount,
+  configuredEquipmentCount,
+  activeEquipmentCount,
 }: {
   workValuePaise?: number;
   collectionsPaise?: number;
@@ -126,94 +139,141 @@ export function DashboardKpiRow({
   collectionsGrowth?: number;
   pendingGrowth?: number;
   utilizationGrowth?: number;
+  pendingFarmersCount?: number;
+  completedJobsCount?: number;
+  configuredEquipmentCount?: number;
+  activeEquipmentCount?: number;
 }) {
+  const collectionPct =
+    workValuePaise > 0 ? Math.round((collectionsPaise / workValuePaise) * 100) : 0;
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
-      {/* 1. Total Work Value */}
+      {/* 1. Total Work Amount */}
       <KpiCard
-        title="Total Work Value"
+        title="Total Work Amount"
         value={formatInr(workValuePaise)}
         growth={workValueGrowth}
+        subtitle={
+          completedJobsCount !== undefined
+            ? `${completedJobsCount} completed work${completedJobsCount === 1 ? "" : "s"}`
+            : undefined
+        }
         type="workValue"
       />
 
-      {/* 2. Collections (Paid) */}
+      {/* 2. Total Collections */}
       <KpiCard
-        title="Collections (Paid)"
+        title="Total Collections"
         value={formatInr(collectionsPaise)}
         growth={collectionsGrowth}
+        subtitle={`${collectionPct}% of billed work collected`}
         type="collections"
       />
 
-      {/* 3. Pending Payments */}
+      {/* 3. Pending Amount */}
       <KpiCard
-        title="Pending Payments"
+        title="Pending Amount"
         value={formatInr(pendingPaise)}
         growth={pendingGrowth}
+        subtitle={
+          pendingFarmersCount !== undefined
+            ? `${pendingFarmersCount} farmer${pendingFarmersCount === 1 ? "" : "s"} with dues`
+            : undefined
+        }
         type="pending"
       />
 
       {/* 4. Machinery Utilization */}
       <KpiCard
         title="Machinery Utilization"
-        value={utilizationPct === undefined ? "Not enough data" : `${utilizationPct}%`}
+        value={
+          utilizationPct === undefined ? "Not enough data" : `${utilizationPct}%`
+        }
         growth={utilizationGrowth}
+        subtitle={
+          utilizationPct === undefined
+            ? "Set available hours in Machinery"
+            : configuredEquipmentCount !== undefined && activeEquipmentCount !== undefined
+              ? `${configuredEquipmentCount} of ${activeEquipmentCount} active assets configured`
+              : undefined
+        }
         type="utilization"
       />
     </div>
   );
 }
 
-// Preserve backwards compatibility for ReportsPage
+// Five KPI summary cards for ReportsPage Overview
 export function KpiSummaryRow({
-  revenuePaise = 48500000,
-  collectedPaise = 37200000,
-  pendingPaise = 11300000,
-  worksCount = 124,
-  farmersCount = 87,
-  revenueGrowthPct = 18.4,
-  collectedPct = 76.7,
-  pendingPct = 23.3,
-  worksGrowthPct = 12.7,
-  farmersGrowthPct = 6.1,
+  workValuePaise = 0,
+  collectedPaise = 0,
+  pendingPaise = 0,
+  worksCount = 0,
+  farmersCount = 0,
+  collectedPct = 0,
+  pendingPct = 0,
+  equipmentUsedCount = 0,
+  revenueGrowthPct,
 }: {
-  revenuePaise?: number;
+  workValuePaise?: number;
   collectedPaise?: number;
   pendingPaise?: number;
   worksCount?: number;
   farmersCount?: number;
-  revenueGrowthPct?: number;
   collectedPct?: number;
   pendingPct?: number;
-  worksGrowthPct?: number;
-  farmersGrowthPct?: number;
+  equipmentUsedCount?: number;
+  revenueGrowthPct?: number;
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 md:gap-4">
       <div className="bg-white rounded-2xl border border-[#E2E8E5] p-4 shadow-sm flex flex-col justify-between">
-        <span className="text-xs text-[#64748B]">Total Revenue</span>
-        <span className="text-xl font-bold text-[#14251C] mt-1">{formatInr(revenuePaise)}</span>
-        <span className="text-[11px] text-[#16A34A] font-medium mt-1">↑ +{revenueGrowthPct}% vs last period</span>
+        <span className="text-xs text-[#64748B]">Total Work Amount</span>
+        <span className="text-xl font-bold text-[#14251C] mt-1 tabular-nums">
+          {formatInr(workValuePaise)}
+        </span>
+        <span className="text-[11px] text-[#64748B] mt-1 tabular-nums">
+          All auto-billed completed works
+          {revenueGrowthPct !== undefined
+            ? ` (${revenueGrowthPct >= 0 ? "+" : ""}${revenueGrowthPct}%)`
+            : ""}
+        </span>
       </div>
       <div className="bg-white rounded-2xl border border-[#E2E8E5] p-4 shadow-sm flex flex-col justify-between">
-        <span className="text-xs text-[#64748B]">Collected</span>
-        <span className="text-xl font-bold text-[#14251C] mt-1">{formatInr(collectedPaise)}</span>
-        <span className="text-[11px] text-[#64748B] mt-1">{collectedPct}% of revenue</span>
+        <span className="text-xs text-[#64748B]">Total Collections</span>
+        <span className="text-xl font-bold text-[#15803D] mt-1 tabular-nums">
+          {formatInr(collectedPaise)}
+        </span>
+        <span className="text-[11px] text-[#64748B] mt-1 tabular-nums">
+          {collectedPct}% collected
+        </span>
       </div>
       <div className="bg-white rounded-2xl border border-[#E2E8E5] p-4 shadow-sm flex flex-col justify-between">
-        <span className="text-xs text-[#64748B]">Pending</span>
-        <span className="text-xl font-bold text-[#14251C] mt-1">{formatInr(pendingPaise)}</span>
-        <span className="text-[11px] text-[#64748B] mt-1">{pendingPct}% of revenue</span>
+        <span className="text-xs text-[#64748B]">Pending Amount</span>
+        <span className="text-xl font-bold text-[#DC2626] mt-1 tabular-nums">
+          {formatInr(pendingPaise)}
+        </span>
+        <span className="text-[11px] text-[#64748B] mt-1 tabular-nums">
+          {pendingPct}% outstanding
+        </span>
       </div>
       <div className="bg-white rounded-2xl border border-[#E2E8E5] p-4 shadow-sm flex flex-col justify-between">
-        <span className="text-xs text-[#64748B]">Total Works</span>
-        <span className="text-xl font-bold text-[#14251C] mt-1">{worksCount}</span>
-        <span className="text-[11px] text-[#16A34A] font-medium mt-1">↑ +{worksGrowthPct}%</span>
+        <span className="text-xs text-[#64748B]">Completed Works</span>
+        <span className="text-xl font-bold text-[#14251C] mt-1 tabular-nums">
+          {worksCount}
+        </span>
+        <span className="text-[11px] text-[#64748B] mt-1 tabular-nums">
+          {equipmentUsedCount} equipment assets active
+        </span>
       </div>
       <div className="bg-white rounded-2xl border border-[#E2E8E5] p-4 shadow-sm flex flex-col justify-between">
         <span className="text-xs text-[#64748B]">Active Farmers</span>
-        <span className="text-xl font-bold text-[#14251C] mt-1">{farmersCount}</span>
-        <span className="text-[11px] text-[#16A34A] font-medium mt-1">↑ +{farmersGrowthPct}%</span>
+        <span className="text-xl font-bold text-[#14251C] mt-1 tabular-nums">
+          {farmersCount}
+        </span>
+        <span className="text-[11px] text-[#64748B] mt-1">
+          In selected reporting filter
+        </span>
       </div>
     </div>
   );

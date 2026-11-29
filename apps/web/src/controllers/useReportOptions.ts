@@ -1,23 +1,31 @@
 import { useEffect, useState } from "react";
 import { farmersClient } from "../services/farmers";
 import { catalogClient } from "../services/catalog";
-import { demoReportOptions } from "../mocks/reports";
+import { subscribeDataSync } from "../services/sync";
 
-type Option = { id: string; name: string };
+export type ReportFarmerOption = { id: string; name: string; village: string };
+export type ReportEquipmentOption = {
+  id: string;
+  name: string;
+  kind: string;
+  active: boolean;
+};
+export type ReportServiceOption = { id: string; name: string };
+
 export function useReportOptions() {
-  const mock =
-    import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === "true";
-  const [farmers, setFarmers] = useState<Option[]>(
-    mock ? demoReportOptions.farmers : [],
-  );
-  const [equipment, setEquipment] = useState<Option[]>(
-    mock ? demoReportOptions.equipment : [],
-  );
-  const [services, setServices] = useState<Option[]>(
-    mock ? demoReportOptions.services : [],
-  );
+  const [farmers, setFarmers] = useState<ReportFarmerOption[]>([]);
+  const [equipment, setEquipment] = useState<ReportEquipmentOption[]>([]);
+  const [services, setServices] = useState<ReportServiceOption[]>([]);
+  const [revision, setRevision] = useState(0);
+
   useEffect(() => {
-    if (mock) return;
+    return subscribeDataSync(
+      ["farmers", "equipment", "services"],
+      () => setRevision((r) => r + 1),
+    );
+  }, []);
+
+  useEffect(() => {
     let active = true;
     Promise.all([
       farmersClient.list({ page: 1, pageSize: 100, archived: "false" }),
@@ -26,9 +34,20 @@ export function useReportOptions() {
     ])
       .then(([farmerPage, equipmentPage, servicePage]) => {
         if (active) {
-          setFarmers(farmerPage.items.map(({ id, name }) => ({ id, name })));
+          setFarmers(
+            farmerPage.items.map(({ id, name, village }) => ({
+              id,
+              name,
+              village,
+            })),
+          );
           setEquipment(
-            equipmentPage.items.map(({ id, name }) => ({ id, name })),
+            equipmentPage.items.map(({ id, name, kind, active: eqActive }) => ({
+              id,
+              name,
+              kind,
+              active: eqActive,
+            })),
           );
           setServices(servicePage.items.map(({ id, name }) => ({ id, name })));
         }
@@ -37,6 +56,11 @@ export function useReportOptions() {
     return () => {
       active = false;
     };
-  }, [mock]);
-  return { farmers, equipment, services };
+  }, [revision]);
+
+  const villages = [
+    ...new Set(farmers.map((f) => f.village).filter(Boolean)),
+  ].sort();
+
+  return { farmers, equipment, services, villages };
 }
