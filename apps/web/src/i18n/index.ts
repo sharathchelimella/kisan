@@ -12,6 +12,7 @@ import { farmerAccountResources } from "./farmer-account";
 import { shellResources } from "./shell";
 import { collectionResources } from "./collection";
 import { expenseResources } from "./expenses";
+import { driverResources, driverExpenseCategories, driverReportResources } from "./drivers";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { languageSchema } from "@kisan/contracts";
@@ -42,7 +43,8 @@ export async function setupLanguage() {
           farmerAccount: farmerAccountResources.en,
           shell: shellResources.en,
           collection: collectionResources.en,
-          expenses: expenseResources.en,
+          expenses: { ...expenseResources.en, categories: { ...expenseResources.en.categories, ...driverExpenseCategories.en } },
+          drivers: { ...driverResources.en, ...driverReportResources.en },
         },
       },
       te: {
@@ -62,7 +64,8 @@ export async function setupLanguage() {
           farmerAccount: farmerAccountResources.te,
           shell: shellResources.te,
           collection: collectionResources.te,
-          expenses: expenseResources.te,
+          expenses: { ...expenseResources.te, categories: { ...expenseResources.te.categories, ...driverExpenseCategories.te } },
+          drivers: { ...driverResources.te, ...driverReportResources.te },
         },
       },
       hi: {
@@ -82,7 +85,8 @@ export async function setupLanguage() {
           farmerAccount: farmerAccountResources.hi,
           shell: shellResources.hi,
           collection: collectionResources.hi,
-          expenses: expenseResources.hi,
+          expenses: { ...expenseResources.hi, categories: { ...expenseResources.hi.categories, ...driverExpenseCategories.hi } },
+          drivers: { ...driverResources.hi, ...driverReportResources.hi },
         },
       },
     },

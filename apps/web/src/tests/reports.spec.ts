@@ -9,7 +9,7 @@ test("DEMO reports reconcile business, fleet and collection views with exports",
   await expect(
     page.getByRole("heading", { name: "Reports & Analytics" }),
   ).toBeVisible();
-  await expect(page.getByRole("tab")).toHaveCount(3);
+  await expect(page.getByRole("tab")).toHaveCount(5);
   await expect(
     page.getByRole("heading", { name: "Business Growth Trend" }),
   ).toBeVisible();

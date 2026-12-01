@@ -49,7 +49,12 @@ export async function expenseProfitPdf(input: {
   row(t.expenses, money(analysis.summary.totalPaise)); row(t.profit, money(profitPaise)); row(t.margin, margin);
   const section = (heading: string) => { if (doc.y > 700) doc.addPage(); doc.moveDown(0.6).font(fontPath(language)).fillColor("#14532D").fontSize(12).text(heading, 42, doc.y, { width: 500 }); doc.moveDown(0.3); };
   section(t.category);
-  for (const item of analysis.categories) row(categoryLabels[language][item.category], money(item.amountPaise));
+  const driverCategories: Record<Language, Record<string, string>> = {
+    en: { DRIVER_FOOD: "Food Allowance", DRIVER_TRAVEL: "Travel Allowance", DRIVER_ACCOMMODATION: "Driver Accommodation", DRIVER_MEDICAL: "Medical Allowance", DRIVER_OTHER: "Other Driver Expense" },
+    te: { DRIVER_FOOD: "ఆహార భత్యం", DRIVER_TRAVEL: "ప్రయాణ భత్యం", DRIVER_ACCOMMODATION: "డ్రైవర్ వసతి", DRIVER_MEDICAL: "వైద్య భత్యం", DRIVER_OTHER: "ఇతర డ్రైవర్ ఖర్చు" },
+    hi: { DRIVER_FOOD: "भोजन भत्ता", DRIVER_TRAVEL: "यात्रा भत्ता", DRIVER_ACCOMMODATION: "ड्राइवर आवास", DRIVER_MEDICAL: "चिकित्सा भत्ता", DRIVER_OTHER: "अन्य ड्राइवर खर्च" },
+  };
+  for (const item of analysis.categories) row(driverCategories[language][item.category] ?? (categoryLabels[language] as Record<string, string>)[item.category] ?? item.category, money(item.amountPaise));
   section(t.equipment);
   for (const item of analysis.equipment) row(item.equipmentId ? item.equipmentName : t.general, money(item.amountPaise));
   section(t.trend);

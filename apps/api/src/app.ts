@@ -1,4 +1,5 @@
 import { createJobReadRouter } from "./routes/job-read.routes";
+import { createDriverRouter } from "./routes/driver.routes";
 import { createExpenseRouter } from "./routes/expense.routes";
 import { mongoExpenses, type ExpenseRepository } from "./services/expense.repository";
 import { createInvoiceRouter } from "./routes/invoice.routes";
@@ -115,6 +116,7 @@ export function createApp(
     createSettingsRouter(options.auth, options.settings ?? mongoSettings),
   );
   app.use(API_PREFIX + "/expenses", createExpenseRouter(options.auth, options.expenses ?? mongoExpenses));
+  app.use(API_PREFIX + "/drivers", createDriverRouter(options.auth));
 
   app.use(notFound);
   app.use(handleError);

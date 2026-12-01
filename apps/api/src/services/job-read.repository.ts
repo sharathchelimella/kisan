@@ -50,6 +50,7 @@ function escape(value: string) {
 type DatabaseJob = {
   _id: { toString(): string };
   farmerId: { toString(): string };
+  driverId?: { toString(): string } | null;
   invoiceId?: { toString(): string } | null;
   lines: {
     serviceId: { toString(): string };
@@ -80,6 +81,7 @@ function recordDto(value: DatabaseJob, invoiceNumber?: string): JobRecord {
     ...value,
     id: value._id.toString(),
     farmerId: value.farmerId.toString(),
+    driverId: value.driverId?.toString() ?? null,
     invoiceId: value.invoiceId?.toString() ?? null,
     ...(invoiceNumber && { invoiceNumber }),
     lines: value.lines.map((line) => ({

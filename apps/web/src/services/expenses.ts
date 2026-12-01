@@ -57,3 +57,12 @@ const httpExpenses: ExpensesClient = {
   receiptUrl(id) { return `${API_PREFIX}/expenses/${encodeURIComponent(id)}/receipt`; },
 };
 export const expensesClient = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === "true" ? demoExpenses : httpExpenses;
+export async function listDriverExpenses(driverId: string, from?: string, to?: string): Promise<Expense[]> {
+  const items: Expense[] = [];
+  for (let page = 1; page <= 100; page++) {
+    const result = await expensesClient.list({ driverId, from, to, page, pageSize: 100 });
+    items.push(...result.items);
+    if (items.length >= result.total || !result.items.length) break;
+  }
+  return items;
+}

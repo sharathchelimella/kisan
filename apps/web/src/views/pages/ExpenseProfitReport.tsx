@@ -8,7 +8,7 @@ import { catalogClient } from "../../services/catalog";
 import { subscribeDataSync } from "../../services/sync";
 import { localizedCurrency } from "../../i18n/format";
 
-const categoryIds: ExpenseCategory[] = ["FUEL", "REPAIR", "SERVICE", "SPARE_PARTS", "DRIVER_WAGES", "TRANSPORTATION", "OTHER"];
+const categoryIds: ExpenseCategory[] = ["FUEL", "REPAIR", "SERVICE", "SPARE_PARTS", "DRIVER_WAGES", "DRIVER_FOOD", "DRIVER_TRAVEL", "DRIVER_ACCOMMODATION", "DRIVER_MEDICAL", "DRIVER_OTHER", "TRANSPORTATION", "OTHER"];
 const card = "rounded-xl border border-[#E2E8E5] bg-white p-4 shadow-sm";
 const field = "min-h-10 rounded-lg border border-[#DCE6DE] bg-white px-3 text-sm focus-visible:outline-2 focus-visible:outline-green-700";
 function initialRange() {

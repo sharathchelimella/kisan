@@ -1,14 +1,16 @@
 ﻿import { useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Banknote, Check, CheckCircle2, CreditCard, FileText, Fuel, Layers, Settings2, Smartphone, Upload, Wallet, Wrench, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { expenseInputSchema, type Equipment, type Expense, type ExpenseCategory, type ExpenseInput } from "@kisan/contracts";
 import { catalogClient } from "../../services/catalog";
 import { expensesClient } from "../../services/expenses";
+import { driversClient } from "../../services/drivers";
+import type { Driver } from "@kisan/contracts";
 import { localizedCurrency, localizedDate } from "../../i18n/format";
 
-const categories: ExpenseCategory[] = ["FUEL", "REPAIR", "SERVICE", "SPARE_PARTS", "DRIVER_WAGES", "TRANSPORTATION", "OTHER"];
-const iconByCategory = { FUEL: Fuel, REPAIR: Wrench, SERVICE: Settings2, SPARE_PARTS: Layers, DRIVER_WAGES: Wallet, TRANSPORTATION: Wallet, OTHER: Wallet } as const;
+const categories: ExpenseCategory[] = ["FUEL", "REPAIR", "SERVICE", "SPARE_PARTS", "DRIVER_WAGES", "DRIVER_FOOD", "DRIVER_TRAVEL", "DRIVER_ACCOMMODATION", "DRIVER_MEDICAL", "DRIVER_OTHER", "TRANSPORTATION", "OTHER"];
+const iconByCategory = { FUEL: Fuel, REPAIR: Wrench, SERVICE: Settings2, SPARE_PARTS: Layers, DRIVER_WAGES: Wallet, DRIVER_FOOD: Wallet, DRIVER_TRAVEL: Wallet, DRIVER_ACCOMMODATION: Wallet, DRIVER_MEDICAL: Wallet, DRIVER_OTHER: Wallet, TRANSPORTATION: Wallet, OTHER: Wallet } as const;
 const card = "rounded-xl border border-[#E0E9E2] bg-white p-4 shadow-sm md:p-5";
 const inputClass = "min-h-10 w-full rounded-lg border border-[#D6E2D9] bg-white px-3 text-sm text-[#14251C] focus-visible:outline-2 focus-visible:outline-[#15803D] disabled:bg-[#F8FAF8]";
 const labelClass = "mb-1.5 block text-xs font-semibold text-[#425549]";
@@ -27,8 +29,10 @@ export function ExpenseEntryPage({ mode }: { mode: "new" | "edit" | "view" }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { id } = useParams();
+  const [params] = useSearchParams();
   const readOnly = mode === "view";
-  const [form, setForm] = useState<ExpenseInput>(empty);
+  const [form, setForm] = useState<ExpenseInput>(() => ({ ...empty(), ...(params.get("driverId") && { driverId: params.get("driverId"), category: "DRIVER_FOOD" }) }));
+  const [drivers, setDrivers] = useState<Driver[]>([]);
   const [amount, setAmount] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
   const [equipment, setEquipment] = useState<Equipment[]>([]);
@@ -63,6 +67,7 @@ export function ExpenseEntryPage({ mode }: { mode: "new" | "edit" | "view" }) {
       if (active) setEquipment(list);
     })().catch(() => {});
     expensesClient.list({ page: 1, pageSize: 3, sort: "created_desc" }).then((result) => { if (active) setRecent(result.items); }).catch(() => {});
+    driversClient.list().then((result) => { if (active) setDrivers(result); }).catch(() => {});
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -71,12 +76,13 @@ export function ExpenseEntryPage({ mode }: { mode: "new" | "edit" | "view" }) {
     expensesClient.get(id).then((item) => {
       if (!active) return;
       setRecord(item);
-      setForm({ expenseDate: item.expenseDate, category: item.category, title: item.title, equipmentId: item.equipmentId ?? null, amountPaise: item.amountPaise, quantity: item.quantity, quantityUnit: item.quantityUnit, unitPricePaise: item.unitPricePaise, method: item.method, notes: item.notes, status: item.status === "DRAFT" ? "DRAFT" : "POSTED" });
+      setForm({ expenseDate: item.expenseDate, category: item.category, title: item.title, equipmentId: item.equipmentId ?? null, driverId: item.driverId ?? null, amountPaise: item.amountPaise, quantity: item.quantity, quantityUnit: item.quantityUnit, unitPricePaise: item.unitPricePaise, method: item.method, notes: item.notes, status: item.status === "DRAFT" ? "DRAFT" : "POSTED" });
       setAmount(toRupees(item.amountPaise)); setUnitPrice(toRupees(item.unitPricePaise)); setLoading(false);
     }).catch(() => { if (active) { setError("LOAD_ERROR"); setLoading(false); } });
     return () => { active = false; };
   }, [id]);
   const quantityEnabled = form.category === "FUEL" || form.category === "SPARE_PARTS";
+  const driverRelated = Boolean(form.category?.startsWith("DRIVER_")) || (form.category === "FUEL" && Boolean(form.driverId));
   const selectedEquipment = equipment.find((item) => item.id === form.equipmentId);
   const visibleEquipment = useMemo(() => equipment.filter((item) => item.name.toLowerCase().includes(equipmentSearch.toLowerCase())), [equipment, equipmentSearch]);
   const visibleCategories = categories.filter((category) => t(`expenses.categories.${category}`).toLowerCase().includes(categorySearch.toLowerCase()));
@@ -104,6 +110,7 @@ export function ExpenseEntryPage({ mode }: { mode: "new" | "edit" | "view" }) {
   function leave() { if (!dirty || window.confirm(t("expenses.discard"))) navigate("/expenses"); }
   async function save(status: "DRAFT" | "POSTED") {
     if (saving) return;
+    if (status === "POSTED" && form.category === "DRIVER_WAGES") { setError(t("drivers.wageWorkflow")); return; }
     const payload: ExpenseInput = { ...form, status, amountPaise: toPaise(amount), unitPricePaise: unitPrice ? toPaise(unitPrice) : undefined };
     if (!quantityEnabled) { payload.quantity = undefined; payload.quantityUnit = undefined; payload.unitPricePaise = undefined; }
     const parsed = expenseInputSchema.safeParse(payload);
@@ -134,6 +141,8 @@ export function ExpenseEntryPage({ mode }: { mode: "new" | "edit" | "view" }) {
         <div><label className={labelClass} htmlFor="expense-category-search">{t("expenses.category")} *</label><input id="expense-category-search" aria-label={t("expenses.category")} className={`${inputClass} mb-1.5`} disabled={readOnly} value={categorySearch} onChange={(event) => setCategorySearch(event.target.value)} placeholder={t("expenses.category")} /><select className={inputClass} disabled={readOnly} value={form.category ?? ""} onChange={(event) => { const value = event.target.value as ExpenseCategory; setForm((old) => ({ ...old, category: value || undefined, quantity: undefined, quantityUnit: undefined, unitPricePaise: undefined })); setUnitPrice(""); setDirty(true); }} aria-label={`${t("expenses.category")} *`}><option value="">{t("expenses.allCategories")}</option>{form.category && !visibleCategories.includes(form.category) && <option value={form.category}>{t(`expenses.categories.${form.category}`)}</option>}{visibleCategories.map((category) => <option key={category} value={category}>{t(`expenses.categories.${category}`)}</option>)}</select></div>
         <label><span className={labelClass}>{t("expenses.titleField")} *</span><input className={inputClass} disabled={readOnly} value={form.title ?? ""} onChange={(event) => update("title", event.target.value)} placeholder={t("expenses.titlePlaceholder")} maxLength={120} /></label>
         <div><label className={labelClass} htmlFor="expense-equipment-search">{t("expenses.equipment")}</label><input id="expense-equipment-search" className={`${inputClass} mb-1.5`} disabled={readOnly} value={equipmentSearch} onChange={(event) => setEquipmentSearch(event.target.value)} placeholder={t("expenses.searchEquipment")} /><select className={inputClass} disabled={readOnly} value={form.equipmentId ?? ""} onChange={(event) => update("equipmentId", event.target.value || null)} aria-label={t("expenses.equipment")}><option value="">{t("expenses.general")}</option>{selectedEquipment && !visibleEquipment.some((item) => item.id === selectedEquipment.id) && <option value={selectedEquipment.id}>{selectedEquipment.name}</option>}{visibleEquipment.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+        {driverRelated && <label className="sm:col-span-2"><span className={labelClass}>{t("drivers.driver")} *</span><select className={inputClass} disabled={readOnly} value={form.driverId ?? ""} onChange={(event) => update("driverId", event.target.value || null)}><option value="">{t("drivers.selectDriver")}</option>{drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.name}</option>)}</select></label>}
+        {form.category === "DRIVER_WAGES" && <p className="sm:col-span-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{t("drivers.wageWorkflow")} {form.driverId && <Link className="font-semibold underline" to={`/drivers/${form.driverId}`}>{t("drivers.profile")}</Link>}</p>}
         {quantityEnabled && <div><label><span className={labelClass}>{t(form.category === "FUEL" ? "expenses.quantityLitres" : "expenses.quantityUnits")}</span><input className={inputClass} disabled={readOnly} type="number" min="0" step="0.01" value={form.quantity ?? ""} onChange={(event) => changeQuantity(event.target.value)} /></label><label className="mt-2 block"><span className={labelClass}>{t(form.category === "FUEL" ? "expenses.priceLitre" : "expenses.priceUnit")}</span><input className={inputClass} disabled={readOnly} type="number" min="0" step="0.01" value={unitPrice} onChange={(event) => changeUnitPrice(event.target.value)} /></label></div>}
         <label className={quantityEnabled ? "" : "sm:col-span-2"}><span className={labelClass}>{t("expenses.amount")} (₹) *</span><input className={inputClass} disabled={readOnly || Boolean(computedAmount)} inputMode="decimal" value={amount} onChange={(event) => changeAmount(event.target.value)} placeholder="0.00" /></label>
         <div className="sm:col-span-2"><span className={labelClass}>{t("expenses.paymentMethod")} *</span><div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{(["CASH", "UPI", "BANK", "OTHER"] as const).map((method) => { const Icon = { CASH: Banknote, UPI: Smartphone, BANK: CreditCard, OTHER: Wallet }[method]; return <button key={method} type="button" disabled={readOnly} onClick={() => update("method", method)} className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-green-600 ${form.method === method ? "border-green-700 bg-green-50 text-green-800" : "border-[#DCE6DE] text-[#56675D] hover:bg-green-50"}`}><Icon size={15} />{t(`expenses.methods.${method}`)}</button>; })}</div></div>

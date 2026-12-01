@@ -20,6 +20,7 @@ export interface AddWorkSummaryProps {
     village: string;
   };
   machineryName?: string;
+  driverName?: string;
   workType?: string;
   workDate?: string;
   unit?: string;
@@ -63,6 +64,7 @@ function formatDate(dateStr?: string): string {
 export function AddWorkSummary({
   farmer,
   machineryName = "Tractor + Rotavator",
+  driverName,
   workType = "Rotavator (Cultivation)",
   workDate = "2025-01-26",
   unit = "",
@@ -163,6 +165,7 @@ export function AddWorkSummary({
                 {workType}
               </span>
             </div>
+            {driverName && <div className="text-xs text-[#355C42]">{driverName}</div>}
           </div>
         </div>
 

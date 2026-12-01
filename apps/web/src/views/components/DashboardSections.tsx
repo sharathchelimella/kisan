@@ -135,6 +135,8 @@ export function getActivityRoute(item: {
   const targetId = item.entityId || item.id;
   const k = (item.kind || item.entityType || "").toUpperCase();
 
+  if (k.includes("DRIVER")) return `/drivers/${encodeURIComponent(targetId)}`;
+
   if (k.includes("EXPENSE")) return `/expenses/${encodeURIComponent(targetId)}`;
 
   if (k.includes("INVOICE")) {
@@ -158,6 +160,12 @@ export function getActivityRoute(item: {
 
 export function getActivityMeta(kind?: string) {
   const k = (kind || "").toUpperCase();
+
+  if (k.includes("DRIVER")) return {
+    label: "Driver", icon: UserCheck,
+    badgeClass: "bg-green-100 text-green-900 border-green-200",
+    iconColor: "text-green-700 bg-green-50",
+  };
 
   if (k.includes("EXPENSE")) return {
     label: "Expense", icon: WalletCards,

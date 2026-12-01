@@ -25,8 +25,9 @@ import { useReportOptions } from "../../controllers/useReportOptions";
 import { reportClient } from "../../services/reports";
 import { DateRangePicker, type DateRange } from "../components/DateRangePicker";
 import { ExpenseProfitReport } from "./ExpenseProfitReport";
+import { DriverAnalysisReport } from "./DriverAnalysisReport";
 
-type Category = "business" | "fleet" | "collection" | "expense";
+type Category = "business" | "fleet" | "collection" | "expense" | "driver";
 type Metric =
   "workValuePaise" | "workCount" | "serviceAcres" | "billableHours" | "trips";
 const categories: { id: Category; label: string; question: string }[] = [
@@ -46,6 +47,7 @@ const categories: { id: Category; label: string; question: string }[] = [
     question: "How effectively are invoices collected?",
   },
   { id: "expense", label: "Expense & Profit Analysis", question: "What did operating expenses cost?" },
+  { id: "driver", label: "Driver Analysis", question: "How are drivers performing and what do they cost?" },
 ];
 const today = () =>
   new Intl.DateTimeFormat("en-CA", {
@@ -179,14 +181,14 @@ export function ReportsPage() {
     groupBy,
     ...filters,
   };
-  const { data, loading, error } = useReport(query, category !== "expense");
+  const { data, loading, error } = useReport(query, category !== "expense" && category !== "driver");
   const previousQuery: ReportQuery = {
     ...query,
     from: previous.from,
     to: previous.to,
     asOf: previous.to,
   };
-  const prior = useReport(previousQuery, category !== "expense");
+  const prior = useReport(previousQuery, category !== "expense" && category !== "driver");
   const activeFilters = Object.entries(filters).filter(
     ([, value]) => value !== undefined && value !== "",
   );
@@ -199,7 +201,7 @@ export function ReportsPage() {
     setAdvancedOpen(false);
   };
   const exportFile = async (format: "csv" | "xlsx" | "pdf") => {
-    if (category === "expense") return;
+    if (category === "expense" || category === "driver") return;
     try {
       setExportOpen(false);
       const blob = await reportClient.exportFile(query, category, format);
@@ -377,7 +379,7 @@ export function ReportsPage() {
       <div
         role="tablist"
         aria-label="Report categories"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 rounded-2xl border border-[#E2E8E5] bg-white p-1.5"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 rounded-2xl border border-[#E2E8E5] bg-white p-1.5"
       >
         {categories.map((item, index) => (
           <button
@@ -406,12 +408,12 @@ export function ReportsPage() {
             }}
             className={`rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#15803D] ${category === item.id ? "bg-[#E8F7E6] text-[#086337]" : "hover:bg-[#F7FAF8] text-[#526258]"}`}
           >
-            <strong className="block text-sm">{item.id === "expense" ? t("expenses.report") : item.label}</strong>
+            <strong className="block text-sm">{item.id === "expense" ? t("expenses.report") : item.id === "driver" ? t("drivers.driverAnalysis") : item.label}</strong>
             <span className="text-[11px]">{item.id === "expense" ? t("expenses.subtitle") : item.question}</span>
           </button>
         ))}
       </div>
-      {category === "expense" ? <ExpenseProfitReport /> : <>
+      {category === "expense" ? <ExpenseProfitReport /> : category === "driver" ? <DriverAnalysisReport /> : <>
       <div className={`${card} flex flex-wrap items-center gap-2`}>
         <DateRangePicker value={dateRange} onChange={setDateRange} />
         <label className="sr-only" htmlFor="report-group">

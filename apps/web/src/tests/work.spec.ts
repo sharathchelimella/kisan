@@ -138,6 +138,7 @@ test("DEMO dynamic Acres and Hours calculation, overnight work, validation, bill
   await expect(page.getByText("DEMO Ravi Kumar").first()).toBeVisible();
   await page.getByRole("button", { name: /Next: Choose Machinery/i }).click();
   await page.getByRole("button", { name: "Tractor + Rotavator" }).click();
+  await page.getByLabel("Assign Driver").selectOption("DEMO-driver-1");
   await page.getByRole("button", { name: /Next: Work Details/i }).click();
 
   // 1. Acres Mode: 3.50 Acres × ₹1,500 = ₹5,250
@@ -242,6 +243,9 @@ test("DEMO dynamic Acres and Hours calculation, overnight work, validation, bill
   ).toBeVisible();
   await expect(page.getByText(/4 Hours/)).toBeVisible();
   await page.getByRole("link", { name: "View Generated Bill" }).click();
-  await expect(page.getByText(/4 Hours \(4 Hours\)/i)).toBeVisible();
+  await expect(page.getByText(/4 Hours Rate per Hour/i)).toBeVisible();
   await expect(page.getByText(/10:00 PM – 02:00 AM \(Next Day\)/i)).toBeVisible();
+  await page.goto("/drivers/DEMO-driver-1");
+  await page.getByRole("tab", { name: "Work History" }).click();
+  await expect(page.getByRole("cell", { name: /DEMO Ravi Kumar/i }).first()).toBeVisible();
 });

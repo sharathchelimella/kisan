@@ -1,0 +1,141 @@
+import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+
+test("driver directory, registration, attendance and salary remain connected", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  test.skip(process.env.VITE_USE_MOCK_API !== "true", "Requires DEMO mode");
+  await page.addInitScript(() => { localStorage.setItem("kisan-language", "en"); });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/drivers");
+  await expect(page.getByRole("heading", { name: "Drivers Management" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ramesh" }).first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("drivers-directory.png"), fullPage: true, animations: "disabled" });
+  await page.getByRole("link", { name: "Ramesh" }).first().click();
+  await expect(page.getByRole("heading", { name: "Ramesh" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("driver-overview.png"), fullPage: true, animations: "disabled" });
+  await page.getByRole("tab", { name: "Work History" }).click();
+  await page.screenshot({ path: testInfo.outputPath("driver-work-history.png"), fullPage: true, animations: "disabled" });
+  await page.getByRole("tab", { name: "Salary & Expenses" }).click();
+  await page.locator('input[type="month"]').fill("2026-11");
+  await expect(page.getByText("₹6,500")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("driver-salary.png"), fullPage: true, animations: "disabled" });
+  await page.getByRole("tab", { name: "Attendance" }).click();
+  await expect(page.getByText("Present Days")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("driver-attendance-calendar.png"), fullPage: true, animations: "disabled" });
+  await page.goto("/drivers/attendance");
+  await page.getByRole("button", { name: "Mark All Present" }).click();
+  await page.getByRole("button", { name: "Save Attendance" }).click();
+  await expect(page.getByRole("status")).toContainText("Saved successfully");
+  await page.screenshot({ path: testInfo.outputPath("drivers-attendance.png"), fullPage: true, animations: "disabled" });
+  await page.goto("/drivers/add");
+  await page.getByLabel("Driver Name *").fill("Anil Kumar");
+  await page.getByLabel("Mobile Number *").fill("9000000099");
+  await page.getByLabel("Salary per Month (₹) *").fill("12000");
+  await page.getByLabel("Driver Photograph").setInputFiles({ name: "driver.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO8F7eQAAAAASUVORK5CYII=", "base64") });
+  await page.screenshot({ path: testInfo.outputPath("driver-add.png"), fullPage: true, animations: "disabled" });
+  await page.getByRole("button", { name: "Save Driver" }).click();
+  await expect(page.getByRole("heading", { name: "Anil Kumar" })).toBeVisible();
+  await expect(page.locator('header img[src^="data:image/png"]')).toBeVisible();
+  await page.getByRole("link", { name: "Back to Drivers" }).click();
+  await expect(page.getByRole("link", { name: "Anil Kumar" }).first()).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.screenshot({ path: testInfo.outputPath("drivers-mobile.png"), fullPage: true, animations: "disabled" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(2);
+});
+
+test("driver salary PDF, payment and expense stay linked", async ({ page }) => {
+  test.skip(process.env.VITE_USE_MOCK_API !== "true", "Requires DEMO mode");
+  await page.addInitScript(() => { localStorage.setItem("kisan-language", "en"); });
+  await page.goto("/drivers/DEMO-driver-1");
+  await page.getByRole("tab", { name: "Salary & Expenses" }).click();
+  await page.locator('input[type="month"]').fill("2026-11");
+  await expect(page.getByText("₹6,500")).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download Salary Statement" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+  expect((await readFile(await download.path())).subarray(0, 5).toString()).toBe("%PDF-");
+  await page.getByRole("button", { name: "Record Salary Payment" }).last().click();
+  await page.locator('input[type="number"]').last().fill("1000");
+  await page.getByRole("button", { name: "Record Transaction" }).click();
+  await expect(page.getByText("₹5,500")).toBeVisible();
+  const linked = await page.evaluate(() => {
+    const transactions = JSON.parse(localStorage.getItem("kisan-demo-driver-transactions-v1") ?? "[]") as Array<{ type: string; amountPaise: number; expenseId?: string }>;
+    const expenses = JSON.parse(localStorage.getItem("kisan-demo-expenses-v2") ?? "[]") as Array<{ id: string; amountPaise: number; status: string }>;
+    const payment = transactions.find((item) => item.type === "SALARY_PAYMENT" && item.amountPaise === 100000);
+    return { payment, expense: expenses.find((item) => item.id === payment?.expenseId) };
+  });
+  expect(linked.payment?.expenseId).toBeTruthy();
+  expect(linked.expense).toMatchObject({ amountPaise: 100000, status: "POSTED" });
+  await page.goto("/dashboard");
+  await expect(page.getByText("Salary payment recorded — Ramesh")).toBeVisible();
+  await page.goto("/activities");
+  await expect(page.getByText("Salary payment recorded — Ramesh")).toHaveCount(1);
+  await expect(page.getByText("SALARY PAYMENT — Ramesh")).toHaveCount(0);
+});
+
+test("driver analysis shows the sample period and exports it", async ({ page }, testInfo) => {
+  test.skip(process.env.VITE_USE_MOCK_API !== "true", "Requires DEMO mode");
+  await page.addInitScript(() => { localStorage.setItem("kisan-language", "en"); });
+  await page.goto("/reports");
+  await page.getByRole("tab", { name: /Driver Analysis/ }).click();
+  await page.locator('input[type="date"]').first().fill("2026-11-01");
+  await page.locator('input[type="date"]').nth(1).fill("2026-11-30");
+  await expect(page.getByRole("heading", { name: "Attendance Report" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Period Comparison" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Ramesh" }).first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("driver-analysis.png"), fullPage: true, animations: "disabled" });
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "pdf", exact: true }).click();
+  expect((await downloadPromise).suggestedFilename()).toMatch(/\.pdf$/);
+});
+
+test("driver form keeps values across Telugu and Hindi language changes", async ({ page }, testInfo) => {
+  test.skip(process.env.VITE_USE_MOCK_API !== "true", "Requires DEMO mode");
+  await page.addInitScript(() => { localStorage.setItem("kisan-language", "te"); });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/drivers/add");
+  await expect(page.getByRole("heading", { name: "డ్రైవర్‌ను జోడించండి" })).toBeVisible();
+  const name = page.locator('input[type="text"]').first();
+  await name.fill("Anil Kumar");
+  await page.locator('header button[aria-haspopup="true"]').first().click();
+  await page.getByRole("button", { name: "हिन्दी" }).click();
+  await expect(page.getByRole("heading", { name: "ड्राइवर जोड़ें" })).toBeVisible();
+  await expect(name).toHaveValue("Anil Kumar");
+  await page.screenshot({ path: testInfo.outputPath("driver-form-hindi-mobile.png"), fullPage: true, animations: "disabled" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(2);
+});
+
+test("driver edit, search and archive preserve the profile", async ({ page }) => {
+  test.skip(process.env.VITE_USE_MOCK_API !== "true", "Requires DEMO mode");
+  await page.addInitScript(() => { localStorage.setItem("kisan-language", "en"); });
+  await page.goto("/drivers/DEMO-driver-2/edit");
+  await page.getByLabel("Driver Name *").fill("Suresh Patel");
+  await page.getByRole("button", { name: "Update Driver" }).click();
+  await expect(page.getByRole("heading", { name: "Suresh Patel" })).toBeVisible();
+  await page.goto("/drivers");
+  await page.getByRole("textbox", { name: "Search name or mobile" }).fill("Suresh Patel");
+  const row = page.getByRole("row").filter({ hasText: "Suresh Patel" });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "Actions" }).click();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await row.getByRole("button", { name: "Archive Driver" }).click();
+  await expect(row).toHaveCount(0);
+  await page.goto("/drivers/DEMO-driver-2");
+  await expect(page.getByRole("heading", { name: "Suresh Patel" })).toBeVisible();
+  await expect(page.getByText("Archived").first()).toBeVisible();
+});
+
+test("driver expense is preselected and appears once in financial history", async ({ page }) => {
+  test.skip(process.env.VITE_USE_MOCK_API !== "true", "Requires DEMO mode");
+  await page.addInitScript(() => { localStorage.setItem("kisan-language", "en"); });
+  await page.goto("/expenses/add?driverId=DEMO-driver-1");
+  await expect(page.getByLabel("Driver *")).toHaveValue("DEMO-driver-1");
+  await page.getByLabel("Expense Title *").fill("Field meal");
+  await page.getByLabel("Amount (₹) *").fill("350");
+  await page.getByRole("button", { name: "Cash" }).click();
+  await page.getByRole("button", { name: "Save Expense" }).click();
+  await page.goto("/drivers/DEMO-driver-1");
+  await page.getByRole("tab", { name: "Salary & Expenses" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Food Allowance" })).toHaveCount(1);
+});

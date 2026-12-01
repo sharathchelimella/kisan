@@ -9,6 +9,7 @@
     "auth:code": "tsx --env-file-if-exists=.env src/issue-registration-code.ts",
     "seed": "tsx --env-file-if-exists=.env src/seed.ts",
     "seed:expenses": "tsx --env-file-if-exists=.env src/seed-expenses.ts",
+    "seed:drivers": "tsx --env-file-if-exists=.env src/seed-drivers.ts",
     "reconcile": "node --env-file-if-exists=.env dist/reconcile.js",
     "migrate:unbilled": "tsx --env-file-if-exists=.env src/migrate-unbilled.ts",
     "drill:backup-restore": "tsx src/drills/backup-restore.drill.ts"

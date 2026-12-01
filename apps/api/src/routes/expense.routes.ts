@@ -71,7 +71,7 @@ export function createExpenseRouter(auth: AuthService | undefined, repository: E
       const item = await repository.save(res.locals.businessId, res.locals.session.owner.id, parsed.data);
       res.status(201).json({ data: item, meta: { requestId: res.locals.requestId } });
     } catch (error) {
-      if (error instanceof Error && error.message === "EQUIPMENT_NOT_FOUND") return void authError(res, 400, "EQUIPMENT_NOT_FOUND", "Equipment not found");
+      if (error instanceof Error && ["EQUIPMENT_NOT_FOUND", "DRIVER_NOT_FOUND", "DRIVER_REQUIRED", "USE_DRIVER_SALARY_WORKFLOW", "REVERSE_DRIVER_TRANSACTION_IN_DRIVERS"].includes(error.message)) return void authError(res, 400, error.message, error.message.replaceAll("_", " "));
       throw error;
     }
   });
@@ -83,14 +83,19 @@ export function createExpenseRouter(auth: AuthService | undefined, repository: E
       if (!item) return void notFound(res);
       res.json({ data: item, meta: { requestId: res.locals.requestId } });
     } catch (error) {
-      if (error instanceof Error && error.message === "EQUIPMENT_NOT_FOUND") return void authError(res, 400, "EQUIPMENT_NOT_FOUND", "Equipment not found");
+      if (error instanceof Error && ["EQUIPMENT_NOT_FOUND", "DRIVER_NOT_FOUND", "DRIVER_REQUIRED", "USE_DRIVER_SALARY_WORKFLOW", "REVERSE_DRIVER_TRANSACTION_IN_DRIVERS"].includes(error.message)) return void authError(res, 400, error.message, error.message.replaceAll("_", " "));
       throw error;
     }
   });
   router.post("/:id/void", async (req, res) => {
-    const item = await repository.void(res.locals.businessId, res.locals.session.owner.id, String(req.params.id));
-    if (!item) return void notFound(res);
-    res.json({ data: item, meta: { requestId: res.locals.requestId } });
+    try {
+      const item = await repository.void(res.locals.businessId, res.locals.session.owner.id, String(req.params.id));
+      if (!item) return void notFound(res);
+      res.json({ data: item, meta: { requestId: res.locals.requestId } });
+    } catch (error) {
+      if (error instanceof Error && error.message === "REVERSE_DRIVER_TRANSACTION_IN_DRIVERS") return void authError(res, 400, error.message, "Reverse this transaction from the driver's profile");
+      throw error;
+    }
   });
   router.put("/:id/receipt", json({ limit: "7mb" }), async (req, res) => {
     const fileName = typeof req.body?.fileName === "string" ? req.body.fileName.slice(0, 180) : "";

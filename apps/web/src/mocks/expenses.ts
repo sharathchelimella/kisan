@@ -58,6 +58,7 @@ function filtered(query: Partial<ExpenseQuery>) {
   if (query.to) result = result.filter((item) => (item.expenseDate ?? "") <= query.to!);
   if (query.category) result = result.filter((item) => item.category === query.category);
   if (query.equipmentId) result = result.filter((item) => item.equipmentId === query.equipmentId);
+  if (query.driverId) result = result.filter((item) => item.driverId === query.driverId);
   if (query.q) {
     const needle = query.q.toLowerCase();
     result = result.filter((item) => [item.title, item.category, item.equipmentName, item.notes].some((value) => value?.toLowerCase().includes(needle)));
@@ -98,7 +99,10 @@ export const demoExpenses: ExpensesClient = {
   async activities(from, to) { return activities().filter((item) => (!from || item.date >= from) && (!to || item.date <= to)); },
   async get(id) { const item = all().find((entry) => entry.id === id); if (!item) throw new Error("Expense not found"); return item; },
   async save(input: ExpenseInput, id?: string) {
+    if (id && JSON.parse(localStorage.getItem("kisan-demo-driver-transactions-v1") ?? "[]").some((item: { expenseId?: string }) => item.expenseId === id)) throw new Error("Reverse this transaction from the driver's profile");
     const parsed = expenseInputSchema.parse(input);
+    if (parsed.category === "DRIVER_WAGES" && parsed.status === "POSTED") throw new Error("Record wages through Driver Salary & Expenses");
+    if (parsed.category?.startsWith("DRIVER_") && parsed.category !== "DRIVER_WAGES" && parsed.status === "POSTED" && !parsed.driverId) throw new Error("Select a driver");
     const existing = id ? all().find((item) => item.id === id && item.status !== "VOID") : undefined;
     if (id && !existing) throw new Error("Expense not found");
     const now = new Date().toISOString();
@@ -111,7 +115,7 @@ export const demoExpenses: ExpensesClient = {
     if (item.status === "POSTED") addActivity(item, existing?.status === "POSTED" ? "EXPENSE_UPDATED" : "EXPENSE_CREATED");
     persist(); return item;
   },
-  async void(id) { const item = await this.get(id); const updated = { ...item, status: "VOID" as const, updatedAt: new Date().toISOString() }; all().splice(all().indexOf(item), 1, updated); addActivity(updated, "EXPENSE_VOIDED"); persist(); return updated; },
+  async void(id) { if (JSON.parse(localStorage.getItem("kisan-demo-driver-transactions-v1") ?? "[]").some((item: { expenseId?: string; reversedAt?: string }) => item.expenseId === id && !item.reversedAt)) throw new Error("Reverse this transaction from the driver's profile"); const item = await this.get(id); const updated = { ...item, status: "VOID" as const, updatedAt: new Date().toISOString() }; all().splice(all().indexOf(item), 1, updated); addActivity(updated, "EXPENSE_VOIDED"); persist(); return updated; },
   async attach(id, file) {
     const item = await this.get(id);
     const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error("Could not read receipt")); reader.readAsDataURL(file); });
@@ -129,3 +133,11 @@ export const demoExpenses: ExpensesClient = {
   },
   receiptUrl(id) { return (JSON.parse(localStorage.getItem(receiptKey) ?? "{}") as Record<string, string>)[id] ?? ""; },
 };
+export function recordDemoDriverExpense(input: ExpenseInput, id?: string): Expense {
+  const parsed = expenseInputSchema.parse(input);
+  const existing = id && all().find((item) => item.id === id);
+  if (existing) return existing;
+  const now = new Date().toISOString();
+  const item: Expense = { ...parsed, id: id ?? `DEMO-expense-${crypto.randomUUID()}`, businessId: "DEMO-business", status: "POSTED", createdAt: now, updatedAt: now };
+  all().unshift(item); addActivity(item, "EXPENSE_CREATED"); persist(); return item;
+}

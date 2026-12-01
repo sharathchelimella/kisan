@@ -7,9 +7,9 @@ import { catalogClient } from "../../services/catalog";
 import { expensesClient } from "../../services/expenses";
 import { localizedCurrency, localizedDate } from "../../i18n/format";
 
-const categories: ExpenseCategory[] = ["FUEL", "REPAIR", "SERVICE", "SPARE_PARTS", "DRIVER_WAGES", "TRANSPORTATION", "OTHER"];
-const iconByCategory = { FUEL: Fuel, REPAIR: Wrench, SERVICE: Settings2, SPARE_PARTS: Layers, DRIVER_WAGES: Wallet, TRANSPORTATION: Wallet, OTHER: Wallet } as const;
-const toneByCategory = { FUEL: "bg-amber-50 text-amber-700", REPAIR: "bg-red-50 text-red-600", SERVICE: "bg-blue-50 text-blue-700", SPARE_PARTS: "bg-violet-50 text-violet-700", DRIVER_WAGES: "bg-emerald-50 text-emerald-700", TRANSPORTATION: "bg-teal-50 text-teal-700", OTHER: "bg-violet-50 text-violet-700" } as const;
+const categories: ExpenseCategory[] = ["FUEL", "REPAIR", "SERVICE", "SPARE_PARTS", "DRIVER_WAGES", "DRIVER_FOOD", "DRIVER_TRAVEL", "DRIVER_ACCOMMODATION", "DRIVER_MEDICAL", "DRIVER_OTHER", "TRANSPORTATION", "OTHER"];
+const iconByCategory = { FUEL: Fuel, REPAIR: Wrench, SERVICE: Settings2, SPARE_PARTS: Layers, DRIVER_WAGES: Wallet, DRIVER_FOOD: Wallet, DRIVER_TRAVEL: Wallet, DRIVER_ACCOMMODATION: Wallet, DRIVER_MEDICAL: Wallet, DRIVER_OTHER: Wallet, TRANSPORTATION: Wallet, OTHER: Wallet } as const;
+const toneByCategory = { FUEL: "bg-amber-50 text-amber-700", REPAIR: "bg-red-50 text-red-600", SERVICE: "bg-blue-50 text-blue-700", SPARE_PARTS: "bg-violet-50 text-violet-700", DRIVER_WAGES: "bg-emerald-50 text-emerald-700", DRIVER_FOOD: "bg-emerald-50 text-emerald-700", DRIVER_TRAVEL: "bg-emerald-50 text-emerald-700", DRIVER_ACCOMMODATION: "bg-emerald-50 text-emerald-700", DRIVER_MEDICAL: "bg-emerald-50 text-emerald-700", DRIVER_OTHER: "bg-emerald-50 text-emerald-700", TRANSPORTATION: "bg-teal-50 text-teal-700", OTHER: "bg-violet-50 text-violet-700" } as const;
 const card = "rounded-xl border border-[#E2E8E5] bg-white shadow-sm";
 const field = "min-h-10 rounded-lg border border-[#DDE6E0] bg-white px-3 text-sm text-[#14251C] focus-visible:outline-2 focus-visible:outline-[#15803D]";
 const initialSummary: ExpenseSummary = { totalPaise: 0, fuelPaise: 0, repairPaise: 0, servicePaise: 0, otherPaise: 0, count: 0 };

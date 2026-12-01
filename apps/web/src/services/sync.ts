@@ -6,7 +6,8 @@ export type DataDomain =
   | "invoices"
   | "payments"
   | "settings"
-  | "expenses";
+  | "expenses"
+  | "drivers";
 
 export type SyncScope = DataDomain[] | "all";
 

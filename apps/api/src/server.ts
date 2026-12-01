@@ -6,6 +6,10 @@ import { EquipmentModel } from "./models/Equipment.model";
 import { ServiceModel } from "./models/Service.model";
 import { FarmerModel } from "./models/Farmer.model";
 import { ExpenseModel } from "./models/Expense.model";
+import { DriverModel } from "./models/Driver.model";
+import { DriverAttendanceModel } from "./models/DriverAttendance.model";
+import { DriverTransactionModel } from "./models/DriverTransaction.model";
+import { DriverSalaryPeriodModel } from "./models/DriverSalaryPeriod.model";
 import { createAuthService } from "./services/auth.service";
 import {
   initializeAuthCollections,
@@ -28,6 +32,10 @@ async function main() {
     await ReceiptModel.createIndexes();
     await AllocationModel.createIndexes();
     await ExpenseModel.createIndexes();
+    await DriverModel.createIndexes();
+    await DriverAttendanceModel.createIndexes();
+    await DriverTransactionModel.createIndexes();
+    await DriverSalaryPeriodModel.createIndexes();
   }
   const server = createApp({
     auth: env.MONGODB_URI

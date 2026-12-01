@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useId, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   Check,
@@ -26,6 +27,7 @@ import {
   type Job,
   type JobInput,
   type PricingUnit,
+  type Driver,
 } from "@kisan/contracts";
 import {
   addBusinessDays,
@@ -42,6 +44,7 @@ import {
 import { useJobOptions } from "../../controllers/useJobOptions";
 import { jobClient } from "../../services/jobs";
 import { farmersClient } from "../../services/farmers";
+import { driversClient } from "../../services/drivers";
 import { AddWorkStepper } from "../components/AddWorkStepper";
 import { AddWorkSummary } from "../components/AddWorkSummary";
 import { TimePickerField } from "../components/TimePickerField";
@@ -158,6 +161,7 @@ const VILLAGES_LIST = [
 ];
 
 export function AddWorkPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const options = useJobOptions();
   const [params] = useSearchParams();
@@ -190,6 +194,11 @@ export function AddWorkPage() {
 
   // Machinery Selection State
   const [selectedMachineryId, setSelectedMachineryId] = useState<string>("");
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [selectedDriverId, setSelectedDriverId] = useState("LATER");
+  const [driverChosen, setDriverChosen] = useState(false);
+  useEffect(() => { driversClient.list(undefined, "ACTIVE").then(setDrivers).catch(() => {}); }, []);
+  useEffect(() => { if (driverChosen) return; const service = options.services.find((item) => item.id === selectedMachineryId); const suggested = drivers.find((item) => item.tractorId && service?.equipmentIds.includes(item.tractorId)); setSelectedDriverId(suggested?.id ?? "LATER"); }, [drivers, selectedMachineryId, driverChosen, options.services]);
 
   // Work Details State matching exact reference image
   const [workDate, setWorkDate] = useState<string>(() =>
@@ -227,6 +236,7 @@ export function AddWorkPage() {
   }, [
     farmerId,
     selectedMachineryId,
+    selectedDriverId,
     workDate,
     village,
     unitMode,
@@ -598,6 +608,7 @@ export function AddWorkPage() {
 
       const input: JobInput = jobInputSchema.parse({
         farmerId: farmerId || options.farmers[0]?.id || "FARM-001",
+        ...(selectedDriverId !== "OWNER" && selectedDriverId !== "LATER" && { driverId: selectedDriverId }),
         workDate: normalizedDate,
         village: village || "Ramakrishnapuram",
         notes: notes || undefined,
@@ -647,6 +658,15 @@ export function AddWorkPage() {
         ],
       });
 
+      if (selectedDriverId !== "OWNER" && selectedDriverId !== "LATER" && unitMode === "HOUR" && durationResult?.valid) {
+        const start = Date.parse(durationResult.startDateTime);
+        const end = Date.parse(durationResult.endDateTime);
+        if (Number.isFinite(start) && Number.isFinite(end)) {
+          const assignments = await driversClient.work(selectedDriverId, workDate, durationResult.endDate);
+          const overlap = assignments.some((item) => item.startDateTime && item.endDateTime && start < Date.parse(item.endDateTime) && end > Date.parse(item.startDateTime));
+          if (overlap && !window.confirm(t("drivers.overlapWarning"))) return;
+        }
+      }
       const result = await jobClient.save(input, idempotencyKeyRef.current);
       idempotencyKeyRef.current = null;
       setSavedJob(result);
@@ -1233,6 +1253,11 @@ export function AddWorkPage() {
                       );
                     })}
                   </div>
+                  <label className="block rounded-xl border border-[#DCE8DE] bg-[#F8FBF8] p-4 text-sm font-semibold text-[#254533]">{t("drivers.selectDriver")}
+                    <select className="mt-2 min-h-10 w-full rounded-lg border border-[#CFE0D2] bg-white px-3 text-sm" value={selectedDriverId} onChange={(event) => { setSelectedDriverId(event.target.value); setDriverChosen(true); }}>
+                      <option value="LATER">{t("drivers.assignLater")}</option><option value="OWNER">{t("drivers.ownerDriving")}</option>{drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.name}</option>)}
+                    </select>
+                  </label>
                 </div>
               )}
 
@@ -1812,6 +1837,7 @@ export function AddWorkPage() {
                       <p className="text-xs text-[#075C2D] font-medium mt-0.5">
                         {selectedMachinery.workType}
                       </p>
+                      <p className="mt-1 text-xs text-[#355C42]">{t("drivers.driver")}: {drivers.find((item) => item.id === selectedDriverId)?.name ?? t(selectedDriverId === "OWNER" ? "drivers.ownerDriving" : "drivers.assignLater")}</p>
                     </div>
                     <button
                       type="button"
@@ -2030,6 +2056,7 @@ export function AddWorkPage() {
             <AddWorkSummary
               farmer={selectedFarmer}
               machineryName={selectedMachinery.name}
+              driverName={drivers.find((item) => item.id === selectedDriverId)?.name ?? t(selectedDriverId === "OWNER" ? "drivers.ownerDriving" : "drivers.assignLater")}
               workType={selectedMachinery.workType}
               workDate={workDate}
               unit={unitMode}

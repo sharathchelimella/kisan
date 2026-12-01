@@ -87,6 +87,7 @@ export type JobFarmerSummary = z.infer<typeof jobFarmerSummarySchema>;
 export type JobServiceSummary = z.infer<typeof jobServiceSummarySchema>;
 const jobDetails = z.object({
   farmerId: idSchema,
+  driverId: idSchema.nullable().optional(),
   workDate: businessDateSchema,
   village: z.string().trim().min(1),
   fieldLocation: z.string().optional(),

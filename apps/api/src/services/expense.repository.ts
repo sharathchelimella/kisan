@@ -2,6 +2,8 @@ import { isValidObjectId, Types } from "mongoose";
 import type { Expense, ExpenseInput, ExpenseQuery, ExpenseSummary, ExpenseAnalysis, ExpenseActivity } from "@kisan/contracts";
 import { ExpenseModel } from "../models/Expense.model";
 import { EquipmentModel } from "../models/Equipment.model";
+import { DriverModel } from "../models/Driver.model";
+import { DriverTransactionModel } from "../models/DriverTransaction.model";
 import { istDateString } from "@kisan/domain";
 
 export interface ExpenseRepository {
@@ -18,15 +20,17 @@ export interface ExpenseRepository {
 }
 
 type ExpenseRecord = InstanceType<typeof ExpenseModel>;
-const baseFilter = (businessId: string, query: Pick<ExpenseQuery, "from" | "to" | "category" | "equipmentId">) => ({
+const baseFilter = (businessId: string, query: Pick<ExpenseQuery, "from" | "to" | "category" | "equipmentId" | "driverId">) => ({
   businessId,
   ...(query.from || query.to ? { expenseDate: { ...(query.from && { $gte: query.from }), ...(query.to && { $lte: query.to }) } } : {}),
   ...(query.category && { category: query.category }),
   ...(query.equipmentId && { equipmentId: query.equipmentId }),
+  ...(query.driverId && { driverId: query.driverId }),
 });
 const snapshot = (record: ExpenseRecord) => ({
   expenseDate: record.expenseDate, category: record.category, title: record.title,
   equipmentId: record.equipmentId, amountPaise: record.amountPaise,
+  driverId: record.driverId,
   quantity: record.quantity, quantityUnit: record.quantityUnit,
   unitPricePaise: record.unitPricePaise, method: record.method,
   notes: record.notes, status: record.status,
@@ -41,6 +45,7 @@ async function dto(record: ExpenseRecord): Promise<Expense> {
     ...(record.category && { category: record.category as Expense["category"] }),
     ...(record.title && { title: record.title }),
     equipmentId: record.equipmentId ? String(record.equipmentId) : null,
+    driverId: record.driverId ? String(record.driverId) : null,
     ...(equipment?.name && { equipmentName: equipment.name }),
     ...(record.amountPaise != null && { amountPaise: record.amountPaise }),
     ...(record.quantity != null && { quantity: record.quantity }),
@@ -129,13 +134,17 @@ export const mongoExpenses: ExpenseRepository = {
     })).sort((a, b) => b.timestamp.localeCompare(a.timestamp) || b.id.localeCompare(a.id));
   },
   async save(businessId, actorId, input, id) {
+    if (id && await DriverTransactionModel.exists({ businessId, expenseId: id })) throw new Error("REVERSE_DRIVER_TRANSACTION_IN_DRIVERS");
     if (input.equipmentId && !(await EquipmentModel.exists({ _id: input.equipmentId, businessId }))) throw new Error("EQUIPMENT_NOT_FOUND");
+    if (input.driverId && !(await DriverModel.exists({ _id: input.driverId, businessId, status: { $ne: "ARCHIVED" } }))) throw new Error("DRIVER_NOT_FOUND");
+    if (input.category === "DRIVER_WAGES" && input.status === "POSTED") throw new Error("USE_DRIVER_SALARY_WORKFLOW");
+    if (input.category?.startsWith("DRIVER_") && input.category !== "DRIVER_WAGES" && input.status === "POSTED" && !input.driverId) throw new Error("DRIVER_REQUIRED");
     const record = id
       ? isValidObjectId(id) && await ExpenseModel.findOne({ businessId, _id: id, status: { $ne: "VOID" } })
       : new ExpenseModel({ businessId, createdBy: actorId, status: input.status });
     if (!record) return null;
     const before = id ? snapshot(record) : undefined;
-    for (const key of ["expenseDate", "category", "title", "equipmentId", "amountPaise", "quantity", "quantityUnit", "unitPricePaise", "method", "notes", "status"] as const) {
+    for (const key of ["expenseDate", "category", "title", "equipmentId", "driverId", "amountPaise", "quantity", "quantityUnit", "unitPricePaise", "method", "notes", "status"] as const) {
       if (Object.prototype.hasOwnProperty.call(input, key)) (record as unknown as Record<string, unknown>)[key] = input[key] ?? undefined;
     }
     record.updatedBy = new Types.ObjectId(actorId);
@@ -145,6 +154,7 @@ export const mongoExpenses: ExpenseRepository = {
   },
   async void(businessId, actorId, id) {
     if (!isValidObjectId(id)) return null;
+    if (await DriverTransactionModel.exists({ businessId, expenseId: id })) throw new Error("REVERSE_DRIVER_TRANSACTION_IN_DRIVERS");
     const record = await ExpenseModel.findOne({ businessId, _id: id, status: { $ne: "VOID" } });
     if (!record) return null;
     record.audit.push({ at: new Date(), by: new Types.ObjectId(actorId), action: "VOIDED", before: snapshot(record) });

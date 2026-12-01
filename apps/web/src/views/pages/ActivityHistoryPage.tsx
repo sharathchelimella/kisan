@@ -19,6 +19,7 @@ import {
 import { Loading } from "../components/ui";
 import { activityHistoryRows } from "../../models/activity-history";
 import { expensesClient } from "../../services/expenses";
+import { driversClient } from "../../services/drivers";
 import { subscribeDataSync } from "../../services/sync";
 
 const today = () =>
@@ -56,12 +57,15 @@ export function ActivityHistoryPage() {
     asOf: current,
   });
 
-  useEffect(() => subscribeDataSync(["expenses"], () => setExpenseRevision((value) => value + 1)), []);
+  useEffect(() => subscribeDataSync(["expenses", "drivers"], () => setExpenseRevision((value) => value + 1)), []);
   useEffect(() => {
     let active = true;
-    expensesClient.activities(fromDate, toDate).then((items) => {
+    Promise.all([
+      expensesClient.activities(fromDate, toDate),
+      Promise.all([driversClient.list(), driversClient.list(undefined, "ARCHIVED")]).then(([current, archived]) => Promise.all([...current, ...archived].map((driver) => driversClient.transactions(driver.id)))).then((parts) => new Set(parts.flat().map((item) => item.expenseId).filter(Boolean))),
+    ]).then(([allItems, linkedExpenses]) => {
       if (!active) return;
-      setExpenseActivities(items.map((item) => ({
+      setExpenseActivities(allItems.filter((item) => !linkedExpenses.has(item.expenseId)).map((item) => ({
         id: item.id, kind: item.kind, entityType: "EXPENSE", entityId: item.expenseId,
         date: item.date, timestamp: item.timestamp, farmerName: item.title,
         label: item.kind === "EXPENSE_VOIDED" ? `${t("expenses.void")} · ${item.title}` : item.kind === "EXPENSE_UPDATED" ? `${t("expenses.editAction")} · ${item.title}` : `${t("expenses.add")} · ${item.title}`,

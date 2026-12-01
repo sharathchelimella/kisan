@@ -247,6 +247,7 @@ function createInitialState() {
   })[] = [
     {
       id: "DEMO-work-1001",
+      driverId: "DEMO-driver-1",
       farmerId: farmers[0].id,
       workDate: d1,
       village: farmers[0].village,
@@ -275,6 +276,7 @@ function createInitialState() {
     },
     {
       id: "DEMO-work-1002",
+      driverId: "DEMO-driver-2",
       farmerId: farmers[0].id,
       workDate: d2,
       village: farmers[0].village,

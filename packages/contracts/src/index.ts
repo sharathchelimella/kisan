@@ -17,3 +17,4 @@ export * from "./catalog";
 export * from "./job-record.contract";
 export * from "./equipment-analytics";
 export * from "./expense.contract";
+export * from "./driver.contract";

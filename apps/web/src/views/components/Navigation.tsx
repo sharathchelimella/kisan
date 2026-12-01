@@ -4,6 +4,7 @@ import {
   Users,
   PlusSquare,
   Tractor,
+  ContactRound,
   BarChart3,
   Settings,
   Receipt,
@@ -128,6 +129,11 @@ export function Sidebar({
         >
           <Tractor size={19} className="flex-shrink-0" aria-hidden="true" />
           <span>{t("pages.machinery.title")}</span>
+        </NavLink>
+
+        {/* 4. Add Work (Service) */}
+        <NavLink to="/drivers" onClick={onClose} className={({ isActive }) => `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${isActive ? "bg-[#2EA44F] text-white font-semibold shadow-sm" : "text-white/85 hover:text-white hover:bg-white/10"}`}>
+          <ContactRound size={19} className="flex-shrink-0" aria-hidden="true" /><span>{t("drivers.navigation")}</span>
         </NavLink>
 
         {/* 4. Add Work (Service) */}

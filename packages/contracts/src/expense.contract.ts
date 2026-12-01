@@ -2,7 +2,7 @@ import { z } from "zod";
 import { businessDateSchema, idSchema } from "./common";
 
 export const expenseCategorySchema = z.enum([
-  "FUEL", "REPAIR", "SERVICE", "SPARE_PARTS", "DRIVER_WAGES", "TRANSPORTATION", "OTHER",
+  "FUEL", "REPAIR", "SERVICE", "SPARE_PARTS", "DRIVER_WAGES", "DRIVER_FOOD", "DRIVER_TRAVEL", "DRIVER_ACCOMMODATION", "DRIVER_MEDICAL", "DRIVER_OTHER", "TRANSPORTATION", "OTHER",
 ]);
 export const expenseMethodSchema = z.enum(["CASH", "UPI", "BANK", "OTHER"]);
 export const expenseStatusSchema = z.enum(["DRAFT", "POSTED", "VOID"]);
@@ -11,6 +11,7 @@ export const expenseInputSchema = z.object({
   category: expenseCategorySchema.optional(),
   title: z.string().trim().max(120).optional(),
   equipmentId: idSchema.nullable().optional(),
+  driverId: idSchema.nullable().optional(),
   amountPaise: z.number().int().min(0).max(1_000_000_000_00).optional(),
   quantity: z.number().positive().max(1_000_000).optional(),
   quantityUnit: z.enum(["LITRE", "UNIT"]).optional(),
@@ -36,6 +37,7 @@ export const expenseSchema = z.object({
   category: expenseCategorySchema.optional(),
   title: z.string().optional(),
   equipmentId: idSchema.nullable().optional(),
+  driverId: idSchema.nullable().optional(),
   equipmentName: z.string().optional(),
   amountPaise: z.number().int().nonnegative().optional(),
   quantity: z.number().optional(),
@@ -50,7 +52,7 @@ export const expenseSchema = z.object({
 });
 export const expenseQuerySchema = z.object({
   from: businessDateSchema.optional(), to: businessDateSchema.optional(),
-  category: expenseCategorySchema.optional(), equipmentId: idSchema.optional(),
+  category: expenseCategorySchema.optional(), equipmentId: idSchema.optional(), driverId: idSchema.optional(),
   q: z.string().max(120).optional(), status: expenseStatusSchema.optional(),
   sort: z.enum(["date_desc", "date_asc", "amount_desc", "amount_asc", "created_desc"]).default("date_desc"),
   page: z.coerce.number().int().min(1).default(1),

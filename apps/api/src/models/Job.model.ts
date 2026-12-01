@@ -29,6 +29,7 @@ const jobSchema = new Schema(
   {
     businessId: { type: Schema.Types.ObjectId, required: true },
     farmerId: { type: Schema.Types.ObjectId, required: true },
+    driverId: Schema.Types.ObjectId,
     workDate: { type: String, required: true },
     village: { type: String, required: true },
     fieldLocation: String,
@@ -60,6 +61,7 @@ const jobSchema = new Schema(
 );
 jobSchema.index({ businessId: 1, workDate: -1 });
 jobSchema.index({ businessId: 1, farmerId: 1, workDate: -1 });
+jobSchema.index({ businessId: 1, driverId: 1, workDate: -1 });
 jobSchema.index({ businessId: 1, "lines.serviceId": 1, workDate: -1 });
 jobSchema.index(
   { businessId: 1, idempotencyKey: 1 },

@@ -3,6 +3,7 @@ import { InvoicesPage, InvoicePage } from "./views/pages/InvoicesPage";
 import { PaymentsPage } from "./views/pages/PaymentsPage";
 import { ExpensesPage } from "./views/pages/ExpensesPage";
 import { ExpenseEntryPage } from "./views/pages/ExpenseEntryPage";
+import { DriversPage, DriverFormPage, DriverDetailPage, DriverAttendancePage } from "./views/pages/DriversPage";
 import { DashboardPage } from "./views/pages/DashboardPage";
 import { ReportsPage } from "./views/pages/ReportsPage";
 import { SettingsPage } from "./views/pages/SettingsPage";
@@ -89,6 +90,8 @@ function AppRoutes() {
                 <ExpensesPage />
               ) : page === "machinery" ? (
                 <MachineryPage />
+              ) : page === "drivers" ? (
+                <DriversPage />
               ) : (
                 <PlaceholderPage page={page} />
               )
@@ -104,6 +107,10 @@ function AppRoutes() {
         />
         <Route path="/payments/:id" element={<PaymentDetailPage />} />
         <Route path="/expenses/add" element={<ExpenseEntryPage mode="new" />} />
+        <Route path="/drivers/add" element={<DriverFormPage />} />
+        <Route path="/drivers/attendance" element={<DriverAttendancePage />} />
+        <Route path="/drivers/:id/edit" element={<DriverFormPage />} />
+        <Route path="/drivers/:id" element={<DriverDetailPage />} />
         <Route path="/expenses/new" element={<ExpenseEntryPage mode="new" />} />
         <Route path="/expenses/:id/edit" element={<ExpenseEntryPage mode="edit" />} />
         <Route path="/expenses/:id" element={<ExpenseEntryPage mode="view" />} />

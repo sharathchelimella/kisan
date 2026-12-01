@@ -15,9 +15,11 @@ import { FarmerModel } from "../models/Farmer.model";
 import { InvoiceModel } from "../models/Invoice.model";
 import { JobModel } from "../models/Job.model";
 import { User } from "../models/User.model";
+import { DriverModel } from "../models/Driver.model";
 
 export interface JobPorts {
   farmer(businessId: string, id: string): Promise<JobFarmerSummary | null>;
+  driver?(businessId: string, id: string): Promise<boolean>;
   service(businessId: string, id: string): Promise<JobServiceSummary | null>;
   existingByKey?(
     businessId: string,
@@ -41,6 +43,7 @@ function jobFingerprint(input: JobInput): string {
 function serializeJobDoc(record: Record<string, unknown> & {
   _id: { toString(): string };
   farmerId: { toString(): string };
+  driverId?: { toString(): string } | null;
   invoiceId?: { toString(): string } | null;
   lines: Iterable<{
     serviceId: { toString(): string };
@@ -55,6 +58,7 @@ function serializeJobDoc(record: Record<string, unknown> & {
     ...record,
     id: record._id.toString(),
     farmerId: record.farmerId.toString(),
+    driverId: record.driverId?.toString() ?? null,
     invoiceId: record.invoiceId?.toString() ?? null,
     lines: Array.from(record.lines, (line) => ({
       ...line,
@@ -107,6 +111,7 @@ export function createJobService(ports: JobPorts) {
     }
     const farmer = await ports.farmer(businessId, input.farmerId);
     if (!farmer) throw new JobReferenceError("Farmer unavailable");
+    if (input.driverId && !(await ports.driver?.(businessId, input.driverId))) throw new JobReferenceError("Driver unavailable");
     const lines: JobLine[] = [];
     for (const requested of input.lines) {
       const service = await ports.service(businessId, requested.serviceId);
@@ -134,6 +139,7 @@ export function createJobService(ports: JobPorts) {
       actorId,
       {
         farmerId: farmer.id,
+        ...(input.driverId && { driverId: input.driverId }),
         workDate: input.workDate,
         village: input.village,
         fieldLocation: input.fieldLocation,
@@ -152,6 +158,9 @@ export function createJobService(ports: JobPorts) {
 }
 
 export const mongoJobPorts: JobPorts = {
+  async driver(businessId, id) {
+    return isValidObjectId(id) && Boolean(await DriverModel.exists({ _id: id, businessId, status: "ACTIVE" }));
+  },
   async farmer(businessId, id) {
     if (!isValidObjectId(id)) return null;
     const record = await FarmerModel.findOne({

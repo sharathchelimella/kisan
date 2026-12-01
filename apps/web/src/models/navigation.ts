@@ -2,6 +2,7 @@ import {
   LayoutDashboard,
   UsersRound,
   Tractor,
+  ContactRound,
   Plus,
   ClipboardList,
   FileText,
@@ -14,6 +15,7 @@ export const pages = {
   dashboard: { path: "/dashboard", icon: LayoutDashboard },
   farmers: { path: "/farmers", icon: UsersRound },
   machinery: { path: "/machinery", icon: Tractor },
+  drivers: { path: "/drivers", icon: ContactRound },
   addWork: { path: "/jobs/new", icon: Plus },
   jobs: { path: "/jobs", icon: ClipboardList },
   invoices: { path: "/invoices", icon: FileText },
@@ -33,6 +35,7 @@ export const mobileNavigation = [
 ] as const;
 export const moreNavigation = [
   "machinery",
+  "drivers",
   "jobs",
   "invoices",
   "expenses",
