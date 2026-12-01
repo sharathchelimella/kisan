@@ -25,6 +25,13 @@ const http: ReportClient = {
     if (!res.ok) throw new Error("Export unavailable");
     return res.blob();
   },
+  async exportFile(query, category, format) {
+    const params = toSearchParams(query);
+    params.set("category", category);
+    const res = await fetch(`${API_PREFIX}/reports/export.${format}?${params}`);
+    if (!res.ok) throw new Error("Export unavailable");
+    return res.blob();
+  },
 };
 export const reportClient =
   import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === "true"

@@ -1,5 +1,6 @@
 import PDFDocument from "pdfkit";
 import type { Invoice } from "@kisan/contracts";
+import { farmerWorkBillingDisplay } from "@kisan/domain";
 
 const money = (paise: number) => `INR ${(paise / 100).toFixed(2)}`;
 export function renderInvoicePdf(invoice: Invoice): Promise<Buffer> {
@@ -23,8 +24,9 @@ export function renderInvoicePdf(invoice: Invoice): Promise<Buffer> {
       pdf.text(`Phone: ${invoice.farmerSnapshot.mobile}`);
     pdf.moveDown();
     for (const line of invoice.lines) {
+      const billing = farmerWorkBillingDisplay(line);
       pdf.text(
-        `${line.serviceName} | ${line.quantity} ${line.unit} | ${money(line.amountPaise)}`,
+        `${line.serviceName} | ${billing.quantityLabel}: ${billing.quantityValue} | ${billing.rateLabel}: ${line.ratePaise === undefined ? "Not recorded" : money(line.ratePaise)} | ${money(line.amountPaise)}`,
       );
       pdf.moveDown(0.4);
     }

@@ -963,10 +963,48 @@
   .machine-wizard-actions { display:flex; justify-content:flex-end; gap:9px; margin-top:18px; }
   .machine-wizard-actions button { min-height:39px; padding:0 15px; border:1px solid #cfded3; border-radius:8px; font-size:.8rem; font-weight:800; }
   .machine-wizard-actions button:last-child { border-color:#08842e; background:#08842e; color:#fff; }
+  .machinery-hero { min-height:90px; }
+  .machinery-summary { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .machinery-summary span { display:inline-flex; align-items:center; gap:7px; padding:5px 10px; border:1px solid #d6e9dc; border-radius:999px; background:#f1faf3; color:#315c3d; font-size:.76rem; font-weight:600; }
+  .machinery-summary strong { color:#086b2a; font-size:.88rem; font-variant-numeric:tabular-nums; }
+  .machine-card { overflow:visible; transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease; }
+  .machine-card:hover,.machine-card:focus-visible { border-color:#8bcf9b; box-shadow:0 7px 20px #164d241a; }
+  .machine-card:focus-visible { outline:2px solid #15803d; outline-offset:2px; }
+  .machine-card.selected { border-width:1px; border-color:#0b9132; box-shadow:0 0 0 1px #0b9132,0 7px 20px #164d2415; }
+  .machine-card-body>small { display:block; margin-top:5px; }
+  .machine-card-actions { display:flex; justify-content:flex-end; margin-top:2px; }
+  .machine-card-menu { z-index:3; }
+  .machine-card-menu summary { width:34px; }
+  .machine-card-menu[open]>div { bottom:auto; top:36px; min-width:145px; z-index:10; }
+  .machine-card-menu[open]>div button { justify-content:start; min-height:34px; background:#fff; border:0; text-align:left; }
+  .machine-card-menu[open]>div button:hover { background:#eef8ef; }
+  .machine-card-menu[open]>div button:last-child { color:#a33522; }
+  .machine-detail-head h2 { margin:2px 0 4px; }
+  .machine-detail-head .machine-pill { margin-top:7px; }
+  .machine-detail-tabs { display:flex; gap:4px; border-bottom:1px solid #e4ede6; margin:8px 0 12px; }
+  .machine-detail-tabs button { padding:9px 8px; border-bottom:2px solid transparent; color:#536b5b; font-size:.75rem; font-weight:700; }
+  .machine-detail-tabs button[aria-selected=true] { border-color:#0c8734; color:#086c2b; }
+  .machine-detail-tabs button:focus-visible { outline:2px solid #15803d; outline-offset:-2px; }
+  .machine-tab-panel { min-height:145px; }
+  .machine-note button,.machine-configure-link { color:#087b2a; font-weight:800; text-decoration:underline; }
+  .machine-history { max-height:none; overflow-x:auto; }
+  .machine-history table { width:100%; border-collapse:collapse; font-size:.7rem; }
+  .machine-history th,.machine-history td { padding:8px 6px; border-bottom:1px solid #e7eee8; text-align:left; vertical-align:top; }
+  .machine-history th { color:#607064; background:#f5f9f5; font-weight:700; white-space:nowrap; }
+  .machine-history td a { color:#087b2a; font-weight:700; text-decoration:none; }
+  .machine-history td a:hover { text-decoration:underline; }
+  .machine-history-pagination { display:flex; justify-content:flex-end; align-items:center; gap:10px; margin-top:10px; font-size:.72rem; }
+  .machine-history-pagination button { padding:5px 8px; border:1px solid #d5e5d8; border-radius:7px; }
+  .machine-history-pagination button:disabled { opacity:.4; }
+  .machine-mobile-close { display:none; }
+  .machine-detail-loading div { height:24px; margin:10px 0; border-radius:8px; background:linear-gradient(90deg,#edf4ee,#f8fbf8,#edf4ee); background-size:200% 100%; animation:machine-skeleton 1.2s linear infinite; }
+  .machine-detail-loading div:first-child { height:90px; }
+  @keyframes machine-skeleton { to { background-position:-200% 0; } }
   @media(max-width:1400px) { .machinery-body { grid-template-columns:minmax(0,1fr) minmax(360px,.9fr); } .machine-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   @media(max-width:1050px) { .machinery-body { grid-template-columns:1fr; } .machine-cards { grid-template-columns:repeat(3,minmax(0,1fr)); } }
   @media(max-width:700px) { .machinery-fields { display:none; } .machinery-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; } .machinery-kpis>div { min-height:90px; padding:9px; gap:7px; } .machinery-kpis span { width:36px; height:36px; } .machinery-kpis strong { font-size:1.3rem; } .machine-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } .machine-category-grid { grid-template-columns:repeat(2,1fr); } }
   @media(max-width:480px) { .machine-cards { grid-template-columns:1fr; } .machine-detail-head { grid-template-columns:1fr; } .machine-detail-head img { max-height:190px; } .machine-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .machine-form { grid-template-columns:1fr; } .machine-preview { grid-template-columns:1fr; } .machine-history>div { grid-template-columns:65px 1fr; } .machine-history strong { grid-column:2; } }
+  @media(max-width:700px) { .machine-detail { display:none; } .machine-detail.mobile-open { display:block; position:fixed; z-index:90; inset:10px 8px; overflow-y:auto; overscroll-behavior:contain; box-shadow:0 0 0 100vmax #0d281bbb,0 20px 55px #0d281b44; } .machine-mobile-close { display:grid; position:sticky; top:0; float:right; z-index:2; width:36px; height:36px; place-items:center; border:1px solid #d5e5d8; border-radius:9px; background:#fff; } .machine-history table { min-width:650px; } }
 }
 @layer components {
   .catalog-tabs {

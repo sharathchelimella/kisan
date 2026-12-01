@@ -2,6 +2,7 @@ export * from "./money";
 export * from "./quantity";
 export * from "./status";
 export * from "./payment-allocation";
+export * from "./farmer-work-records";
 export * from "./report-aggregation";
 export * from "./report-csv";
 export * from "./dashboard-aggregation";

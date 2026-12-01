@@ -2,6 +2,13 @@ import type { RequestHandler, Response } from "express";
 import { authError } from "../middleware/auth";
 import type { FarmerService } from "../services/farmer.service";
 import { renderFarmerStatementPdf } from "../services/statement.pdf";
+import { z } from "zod";
+
+const pdfFilterSchema = z.object({
+  year: z.string().regex(/^\d{4}$/).optional(),
+  service: z.string().max(120).optional(),
+  status: z.enum(["PAID", "PARTIAL", "UNPAID"]).optional(),
+});
 
 function send(res: Response, data: unknown, status = 200) {
   if (data === null) {
@@ -49,7 +56,8 @@ export function createFarmerController(
         authError(res, 404, "NOT_FOUND", "Farmer unavailable");
         return;
       }
-      const pdf = await renderFarmerStatementPdf(data);
+      const filter = pdfFilterSchema.parse(req.query);
+      const pdf = await renderFarmerStatementPdf(data, filter);
       const safeName = data.farmer.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")

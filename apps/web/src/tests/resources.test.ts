@@ -7,7 +7,7 @@ import { demoFarmers } from "../mocks/fixtures";
 import { farmerSchema } from "@kisan/contracts";
 
 it("has distinct routes and a title and purpose in each language", () => {
-  expect(new Set(navigation.map((page) => pages[page].path)).size).toBe(9);
+  expect(new Set(navigation.map((page) => pages[page].path)).size).toBe(navigation.length);
   for (const { translation } of Object.values(resources)) {
     for (const page of navigation) {
       expect(translation.pages[page].title).toBeTruthy();

@@ -9,6 +9,7 @@ import { memoryAuth } from "./memory-auth";
 import { mongoCatalog } from "../services/catalog.repository";
 import { EquipmentModel } from "../models/Equipment.model";
 import { JobModel } from "../models/Job.model";
+import { FarmerModel } from "../models/Farmer.model";
 
 let database: MongoMemoryServer;
 let server: Server;
@@ -65,9 +66,16 @@ it("serves tenant scoped unique business and per machine analytics", async () =>
     kind: "ROTAVATOR",
     active: true,
   });
+  const farmer = await FarmerModel.create({
+    businessId,
+    name: "Ravi Kumar",
+    normalizedName: "ravi kumar",
+    village: "Village",
+    normalizedVillage: "village",
+  });
   await JobModel.create({
     businessId,
-    farmerId: new mongoose.Types.ObjectId(),
+    farmerId: farmer._id,
     workDate: "2026-11-20",
     village: "Village",
     state: "COMPLETED",
@@ -97,6 +105,12 @@ it("serves tenant scoped unique business and per machine analytics", async () =>
   expect(data.businessWorkPaise).toBe(600000);
   expect(data.byId[tractor.id].completedJobs).toBe(1);
   expect(data.byId[tool.id].associatedWorkPaise).toBe(600000);
+  expect(data.byId[tractor.id].history[0]).toMatchObject({
+    farmerId: farmer.id,
+    farmerName: "Ravi Kumar",
+    ratePaise: 150000,
+    operatingHours: 3,
+  });
   const period = await fetch(
     base + "/equipment/analytics?from=2026-11-01&to=2026-11-30",
     { headers: { Cookie: cookie } },

@@ -93,6 +93,7 @@ export const dashboardSchema = dashboardQuerySchema.safeExtend({
         farmerName: z.string(),
         village: z.string().optional(),
         pendingBillsCount: z.number().int().nonnegative().optional(),
+        unpaidWorksCount: z.number().int().nonnegative().optional(),
         works: z.string(),
         totalPaise: moneyPaiseSchema,
         paidPaise: moneyPaiseSchema,

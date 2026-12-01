@@ -2,7 +2,11 @@ import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { jobQuerySchema, type JobQuery } from "@kisan/contracts";
-import { formatDurationLabel, formatTime12h, parseRupees } from "@kisan/domain";
+import {
+  farmerWorkBillingDisplay,
+  formatTime12h,
+  parseRupees,
+} from "@kisan/domain";
 import { useJobRecord, useJobRecords } from "../../controllers/useJobRecords";
 import { jobReadClient } from "../../services/job-records";
 import { Button, Card, Field, Loading } from "../components/ui";
@@ -111,14 +115,9 @@ export function WorkRecordsPage() {
                     {job.linesSummary && job.linesSummary.length > 0 && (
                       <p className="text-xs text-gray-600 tabular-nums">
                         {job.linesSummary
-                          .map((line) =>
-                            line.unit === "HOUR" && line.totalMinutes
-                              ? `${formatDurationLabel(line.totalMinutes)}${
-                                  line.startTime && line.endTime
-                                    ? ` (${formatTime12h(line.startTime)} – ${formatTime12h(line.endTime)}${line.endsNextDay ? " Next Day" : ""})`
-                                    : ""
-                                }`
-                              : `${line.quantity} ${line.unit}`,
+                          .map(
+                            (line) =>
+                              `${farmerWorkBillingDisplay(line).quantityValue} · ${farmerWorkBillingDisplay(line).rateLabel}: ${money(line.ratePaise)}`,
                           )
                           .join(" · ")}
                       </p>
@@ -178,7 +177,9 @@ export function WorkRecordPage() {
       setRecord(await jobReadClient.complete(id));
       setActionError(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t("billing.issueError"));
+      setActionError(
+        err instanceof Error ? err.message : t("billing.issueError"),
+      );
     } finally {
       setBusy(false);
     }
@@ -219,7 +220,9 @@ export function WorkRecordPage() {
       setEditReason("");
       setActionError(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Could not update work");
+      setActionError(
+        err instanceof Error ? err.message : "Could not update work",
+      );
     } finally {
       setBusy(false);
     }
@@ -231,7 +234,9 @@ export function WorkRecordPage() {
       setRecord(await jobReadClient.cancel(id, reason));
       setActionError(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t("records.cancelError"));
+      setActionError(
+        err instanceof Error ? err.message : t("records.cancelError"),
+      );
     } finally {
       setBusy(false);
     }
@@ -264,17 +269,16 @@ export function WorkRecordPage() {
               <Card key={line.lineId}>
                 <h2>{line.serviceNameSnapshot}</h2>
                 <p>
-                  {line.unit === "HOUR" && line.totalMinutes
-                    ? `${formatDurationLabel(line.totalMinutes)} (${line.quantity} Hours)`
-                    : `${line.quantity} ${line.unit}`}{" "}
-                  · {line.pricingMode}
+                  {farmerWorkBillingDisplay(line).quantityLabel}:{" "}
+                  {farmerWorkBillingDisplay(line).quantityValue} ·{" "}
+                  {farmerWorkBillingDisplay(line).rateLabel}:{" "}
+                  {money(line.agreedRatePaise ?? line.defaultRateSnapshotPaise)}
                 </p>
                 {line.unit === "HOUR" && line.startTime && line.endTime && (
                   <p className="text-xs text-gray-600 tabular-nums">
-                    {formatTime12h(line.startTime)} – {formatTime12h(line.endTime)}
+                    {formatTime12h(line.startTime)} –{" "}
+                    {formatTime12h(line.endTime)}
                     {line.endsNextDay ? " (Next Day)" : ""}
-                    {" @ "}
-                    {money(line.agreedRatePaise ?? line.defaultRateSnapshotPaise)}/Hr
                   </p>
                 )}
                 <p>{money(line.totalPaise)}</p>

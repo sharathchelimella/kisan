@@ -12,6 +12,18 @@ export type ReportEquipmentOption = {
 };
 export type ReportServiceOption = { id: string; name: string };
 
+async function allItems<T>(
+  first: { items: T[]; total: number },
+  fetchPage: (page: number) => Promise<{ items: T[]; total: number }>,
+) {
+  const pageCount = Math.ceil(first.total / 100);
+  if (pageCount <= 1) return first.items;
+  const rest = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) => fetchPage(index + 2)),
+  );
+  return [first, ...rest].flatMap((page) => page.items);
+}
+
 export function useReportOptions() {
   const [farmers, setFarmers] = useState<ReportFarmerOption[]>([]);
   const [equipment, setEquipment] = useState<ReportEquipmentOption[]>([]);
@@ -19,9 +31,8 @@ export function useReportOptions() {
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    return subscribeDataSync(
-      ["farmers", "equipment", "services"],
-      () => setRevision((r) => r + 1),
+    return subscribeDataSync(["farmers", "equipment", "services"], () =>
+      setRevision((r) => r + 1),
     );
   }, []);
 
@@ -32,24 +43,35 @@ export function useReportOptions() {
       catalogClient.equipment({ page: 1, pageSize: 100, active: "all" }),
       catalogClient.services({ page: 1, pageSize: 100, active: "all" }),
     ])
-      .then(([farmerPage, equipmentPage, servicePage]) => {
+      .then(async ([farmerPage, equipmentPage, servicePage]) => {
+        const [farmerItems, equipmentItems, serviceItems] = await Promise.all([
+          allItems(farmerPage, (page) =>
+            farmersClient.list({ page, pageSize: 100, archived: "false" }),
+          ),
+          allItems(equipmentPage, (page) =>
+            catalogClient.equipment({ page, pageSize: 100, active: "all" }),
+          ),
+          allItems(servicePage, (page) =>
+            catalogClient.services({ page, pageSize: 100, active: "all" }),
+          ),
+        ]);
         if (active) {
           setFarmers(
-            farmerPage.items.map(({ id, name, village }) => ({
+            farmerItems.map(({ id, name, village }) => ({
               id,
               name,
               village,
             })),
           );
           setEquipment(
-            equipmentPage.items.map(({ id, name, kind, active: eqActive }) => ({
+            equipmentItems.map(({ id, name, kind, active: eqActive }) => ({
               id,
               name,
               kind,
               active: eqActive,
             })),
           );
-          setServices(servicePage.items.map(({ id, name }) => ({ id, name })));
+          setServices(serviceItems.map(({ id, name }) => ({ id, name })));
         }
       })
       .catch(() => {});

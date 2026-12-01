@@ -101,18 +101,14 @@ export type PaymentResult = {
 };
 
 export interface PaymentClient {
-  dues(
-    query: PaymentQuery,
-  ): Promise<{
+  dues(query: PaymentQuery): Promise<{
     items: DueItem[];
     total: number;
     totalDuePaise: number;
     page: number;
     pageSize: number;
   }>;
-  receipts(
-    query: PaymentQuery,
-  ): Promise<{
+  receipts(query: PaymentQuery): Promise<{
     items: (Receipt & {
       farmerName?: string;
       invoiceNumber?: string;
@@ -180,7 +176,12 @@ const http: PaymentClient = {
       },
       body: JSON.stringify(input),
     });
-    if (!res.ok) throw new Error("Farmer payment rejected");
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      throw new Error(body?.error?.message || "Farmer payment rejected");
+    }
     const result = (await res.json()).data as PaymentResult;
     emitDataSync("payments");
     emitDataSync("invoices");
@@ -359,7 +360,9 @@ function splitTractorAndImplement(
   };
 }
 
-export function buildWorkOptionsFromDues(dues: DueItem[]): SelectedWorkOption[] {
+export function buildWorkOptionsFromDues(
+  dues: DueItem[],
+): SelectedWorkOption[] {
   const options: SelectedWorkOption[] = [];
   for (const inv of dues) {
     const formattedDate = formatDisplayDate(inv.workDate);
@@ -412,14 +415,12 @@ export function buildWorkOptionsFromDues(dues: DueItem[]): SelectedWorkOption[] 
       }
     } else {
       const status: SelectedWorkOption["status"] =
-        inv.duePaise === 0
-          ? "PAID"
-          : inv.paidPaise > 0
-            ? "PARTIAL"
-            : "UNPAID";
+        inv.duePaise === 0 ? "PAID" : inv.paidPaise > 0 ? "PARTIAL" : "UNPAID";
       const serviceName = inv.workDescription || `Bill #${inv.invoiceNumber}`;
       const machineInfo = splitTractorAndImplement(
-        inv.machineryTools ? inv.machineryTools.split("+").map((s) => s.trim()) : [],
+        inv.machineryTools
+          ? inv.machineryTools.split("+").map((s) => s.trim())
+          : [],
         serviceName,
       );
       options.push({

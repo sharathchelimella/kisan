@@ -34,60 +34,72 @@ test("DEMO mode Farmers Management shows compact Total Farmers card, 5 columns, 
     "Actions",
   ]);
 
-  // Verify natural row height inside an expanded table card so 3-dot menus never overflow the box
+  // The card follows its rows, and pagination sits immediately below it.
   const tableBox = await page.locator("table").boundingBox();
   expect(tableBox?.height ?? 999).toBeLessThan(260);
   const menuBoundaryBox = await page.locator("[data-menu-boundary]").boundingBox();
   expect(menuBoundaryBox).not.toBeNull();
-  expect(menuBoundaryBox!.height).toBeGreaterThanOrEqual(420);
+  expect(menuBoundaryBox!.height).toBeLessThan(270);
+  const paginationBox = await page.getByText(/Showing \d+.*of \d+ farmers/).boundingBox();
+  expect(paginationBox).not.toBeNull();
+  expect(paginationBox!.y - (menuBoundaryBox!.y + menuBoundaryBox!.height)).toBeLessThan(32);
 
-  // Verify 3-dot action menu on Row 1 stays strictly inside the table box
+  // The portal keeps the menu visible even when it extends beyond the compact card.
   await page.getByRole("button", { name: "Actions for DEMO Lakshmi Devi" }).click();
   const lakshmiMenuBox = await page.getByRole("menu").boundingBox();
   expect(lakshmiMenuBox).not.toBeNull();
-  expect(lakshmiMenuBox!.y).toBeGreaterThanOrEqual(menuBoundaryBox!.y);
-  expect(lakshmiMenuBox!.y + lakshmiMenuBox!.height).toBeLessThanOrEqual(
-    menuBoundaryBox!.y + menuBoundaryBox!.height,
-  );
+  expect(lakshmiMenuBox!.y + lakshmiMenuBox!.height).toBeLessThanOrEqual(800);
   await page.keyboard.press("Escape");
 
-  // Verify 3-dot action menu on Row 2 targets exact farmer ID, stays inside box & viewport, and opens View Details cleanly
+  // Row 2 actions target the exact farmer and remain inside the viewport.
   await page.getByRole("button", { name: "Actions for DEMO Ravi Kumar" }).click();
   const raviMenuBox = await page.getByRole("menu").boundingBox();
   expect(raviMenuBox).not.toBeNull();
-  expect(raviMenuBox!.y).toBeGreaterThanOrEqual(menuBoundaryBox!.y);
+  expect(raviMenuBox!.y).toBeGreaterThanOrEqual(0);
   expect(raviMenuBox!.x).toBeGreaterThanOrEqual(0);
   expect(raviMenuBox!.x + raviMenuBox!.width).toBeLessThanOrEqual(1280);
-  expect(raviMenuBox!.y + raviMenuBox!.height).toBeLessThanOrEqual(
-    menuBoundaryBox!.y + menuBoundaryBox!.height,
-  );
+  expect(raviMenuBox!.y + raviMenuBox!.height).toBeLessThanOrEqual(800);
+  expect(await page.getByRole("menuitem").allInnerTexts()).toEqual([
+    "View Details",
+    "Add Work",
+    "Edit Farmer",
+    "Delete",
+  ]);
   await expect(page.getByRole("menuitem", { name: "Add Work" })).toHaveAttribute(
     "href",
     "/jobs/new?farmerId=DEMO-farmer-1",
   );
-  await expect(page.getByRole("menuitem", { name: "Record Payment" })).toHaveAttribute(
-    "href",
-    "/payments?farmerId=DEMO-farmer-1",
-  );
-  await expect(page.getByRole("menuitem", { name: "View Bills" })).toHaveAttribute(
-    "href",
-    "/invoices?farmerId=DEMO-farmer-1",
-  );
   await expect(page.getByRole("menuitem", { name: "Edit Farmer" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Archive Farmer" })).toBeVisible();
-
-  await page.screenshot({
-    path: "docs/screenshots/demo-farmers-directory.png",
-    fullPage: true,
-  });
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeVisible();
 
   // View Details opens comprehensive single-page Farmer Account Statement
   await page.getByRole("menuitem", { name: "View Details" }).click();
   await expect(page).toHaveURL("/farmers/DEMO-farmer-1");
-  await expect(page.getByText("Chronological Account Statement (Khata)")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Work & Payment History" })).toBeVisible();
   await expect(page.getByText(/23,600/).first()).toBeVisible();
   await expect(page.getByText(/14,000/).first()).toBeVisible();
   await expect(page.getByText(/9,600/).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Collect Payment" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible();
+
+  await page.goto("/farmers");
+  await page.getByRole("button", { name: "Actions for DEMO Ravi Kumar" }).click();
+  await page.getByRole("menuitem", { name: "Add Work" }).click();
+  await expect(page).toHaveURL("/jobs/new?farmerId=DEMO-farmer-1");
+  await page.getByRole("navigation", { name: "Progress" }).getByRole("button").first().click();
+  await expect(page.locator('button[aria-pressed="true"]')).toContainText("DEMO Ravi Kumar");
+
+  await page.goto("/farmers");
+  await page.getByRole("button", { name: "Actions for DEMO Ravi Kumar" }).click();
+  await page.getByRole("menuitem", { name: "Edit Farmer" }).click();
+  await expect(page.getByRole("heading", { name: "Edit Farmer Details" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByLabel(/Farmer Full Name/)).toHaveValue("DEMO Ravi Kumar");
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("button", { name: "Actions for DEMO Ravi Kumar" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.getByRole("heading", { name: "Archive Farmer Record" })).toBeVisible();
+  await expect(page.getByText(/Historical financial records will be safely preserved/)).toBeVisible();
 });
 
 for (const width of [360, 1440]) {
@@ -204,7 +216,8 @@ for (const width of [360, 1440]) {
     // Click Farmer Name to open Farmer Details / Account Statement
     await page.getByRole("link", { name: /DEMO Farmer/ }).click();
     await expect(page.getByRole("heading", { name: "DEMO Farmer" })).toBeVisible();
-    await expect(page.getByText("Chronological Account Statement (Khata)")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Work & Payment History" })).toBeVisible();
+    await expect(page.getByText("No work records match these filters.")).toBeVisible();
 
     // Return to directory and delete unused farmer
     await page.goto("/farmers");

@@ -273,7 +273,7 @@ export function FarmersPage() {
       {/* 4. Simplified 5-Column Farmers Directory Table */}
       <div
         data-menu-boundary
-        className="bg-white rounded-2xl border border-[#E8ECE9] shadow-none overflow-hidden min-h-[430px]"
+        className="bg-white rounded-2xl border border-[#E8ECE9] shadow-none overflow-hidden"
       >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
@@ -537,7 +537,8 @@ export function FarmersPage() {
                 <>
                   Are you sure you want to remove{" "}
                   <strong className="text-[#17251C]">{deletingFarmer.name}</strong>?
-                  This action will permanently delete the farmer record.
+                  If linked work or financial records exist, the farmer will be
+                  archived so those records remain available.
                 </>
               )}
             </p>

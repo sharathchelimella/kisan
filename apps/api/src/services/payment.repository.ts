@@ -10,7 +10,7 @@ import {
   allocateFarmerPaymentOldestFirst,
   computeInvoiceLineBalances,
   equipmentDue,
-  formatDurationLabel,
+  farmerWorkBillingDisplay,
   type WorkPaymentRecordInput,
 } from "@kisan/domain";
 import { EquipmentModel } from "../models/Equipment.model";
@@ -36,7 +36,9 @@ function balance(value: {
     invoiceId: value._id.toString(),
     invoiceNumber: value.invoiceNumber,
     totalPaise: value.totalPaise,
-    ...(value.adjustmentPaise ? { adjustmentPaise: value.adjustmentPaise } : {}),
+    ...(value.adjustmentPaise
+      ? { adjustmentPaise: value.adjustmentPaise }
+      : {}),
     paidPaise: value.paidPaise,
     duePaise: value.duePaise,
     status: value.status,
@@ -116,13 +118,21 @@ export const mongoPayments: PaymentRepository = {
     const balances = invoices.map(balance);
     return {
       fingerprint: found.requestFingerprint,
-      result: { receipt: receipt(found), invoice: balances[0], invoices: balances },
+      result: {
+        receipt: receipt(found),
+        invoice: balances[0],
+        invoices: balances,
+      },
     };
   },
   async postAtomic(businessId, actorId, key, fingerprint, input) {
     const session = await mongoose.startSession();
     try {
-      let result: { receipt: Receipt; invoice: InvoiceBalance; invoices?: InvoiceBalance[] } | null = null;
+      let result: {
+        receipt: Receipt;
+        invoice: InvoiceBalance;
+        invoices?: InvoiceBalance[];
+      } | null = null;
       await session.withTransaction(async () => {
         const previous = await ReceiptModel.findOne({
           businessId,
@@ -146,7 +156,8 @@ export const mongoPayments: PaymentRepository = {
           })
             .session(session)
             .lean();
-          if (!invDocs.length) throw new PaymentUnavailable("Invoice unavailable");
+          if (!invDocs.length)
+            throw new PaymentUnavailable("Invoice unavailable");
           const balances = invDocs.map(balance);
           result = {
             receipt: receipt(previous),
@@ -407,7 +418,8 @@ export const mongoPayments: PaymentRepository = {
               );
             }
             const nextInvTotal =
-              (sumByInvoice.get(reqAlloc.invoiceId) ?? 0) + reqAlloc.amountPaise;
+              (sumByInvoice.get(reqAlloc.invoiceId) ?? 0) +
+              reqAlloc.amountPaise;
             if (nextInvTotal > target.duePaise) {
               throw new PaymentConflict(
                 "Allocated amount exceeds invoice pending balance",
@@ -675,7 +687,8 @@ export const mongoPayments: PaymentRepository = {
             ],
             { new: true, session },
           ).lean();
-          if (!invoice) throw new PaymentConflict("Invoice balance unavailable");
+          if (!invoice)
+            throw new PaymentConflict("Invoice balance unavailable");
           updatedBalances.push(balance(invoice));
         }
         result = {
@@ -765,7 +778,9 @@ export const mongoPayments: PaymentRepository = {
       items: items.map((item) => {
         const parsed = receipt(item);
         const allocInvs = parsed.allocations?.length
-          ? parsed.allocations.map((a) => invMap.get(a.invoiceId)).filter(Boolean)
+          ? parsed.allocations
+              .map((a) => invMap.get(a.invoiceId))
+              .filter(Boolean)
           : parsed.invoiceId
             ? [invMap.get(parsed.invoiceId)].filter(Boolean)
             : [];
@@ -872,9 +887,7 @@ export const mongoPayments: PaymentRepository = {
         ? Math.round((totalPaidPaise / totalWorkPaise) * 1000) / 10
         : 0;
     const pendingPercent =
-      totalWorkPaise > 0
-        ? Math.round((100 - collectionPercent) * 10) / 10
-        : 0;
+      totalWorkPaise > 0 ? Math.round((100 - collectionPercent) * 10) / 10 : 0;
     return {
       totalWorkPaise,
       totalPaidPaise,
@@ -1040,7 +1053,8 @@ export const mongoPayments: PaymentRepository = {
             serviceName: line.serviceName ?? "Work Service",
             equipmentIds: eqIds,
             equipmentNames: eqNames,
-            machineryLabel: eqNames.join(" + ") || line.serviceName || "Tractor",
+            machineryLabel:
+              eqNames.join(" + ") || line.serviceName || "Tractor",
             unit: line.unit ?? "FIXED",
             quantity: line.quantity ?? "1",
             ...(line.operatingHours != null && {
@@ -1098,11 +1112,7 @@ export const mongoPayments: PaymentRepository = {
             "Machinery Work",
           machineryTools: allEqNames.join(" + ") || undefined,
           areaLabel: detailedLines
-            .map((l) =>
-              l.unit === "HOUR" && l.totalMinutes
-                ? `${formatDurationLabel(l.totalMinutes)} (${l.quantity} Hours)`
-                : `${l.quantity} ${l.unit}`,
-            )
+            .map((l) => farmerWorkBillingDisplay(l).quantityValue)
             .join(", "),
           lines: detailedLines,
           previousPayments: lineComputed.workPayments,

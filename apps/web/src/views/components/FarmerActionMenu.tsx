@@ -4,11 +4,8 @@ import {
   MoreHorizontal,
   Eye,
   Tractor,
-  WalletCards,
-  FileText,
   Pencil,
   Trash2,
-  Archive,
 } from "lucide-react";
 import type { Farmer } from "@kisan/contracts";
 import { ActionMenuPortal } from "./ActionMenuPortal";
@@ -45,7 +42,7 @@ export function FarmerActionMenu({
         open={open}
         anchorRef={buttonRef}
         onClose={() => setOpen(false)}
-        estimatedHeight={195}
+        estimatedHeight={150}
         className="w-44 bg-white rounded-xl shadow-xl border border-[#E3E8E4] py-1 text-xs font-medium text-left"
       >
         <Link
@@ -68,26 +65,6 @@ export function FarmerActionMenu({
           <span>Add Work</span>
         </Link>
 
-        <Link
-          role="menuitem"
-          to={`/payments?farmerId=${encodeURIComponent(farmer.id)}`}
-          onClick={() => setOpen(false)}
-          className="flex items-center gap-2.5 px-3.5 py-1.5 text-[#17251C] hover:bg-emerald-50/50 hover:text-[#064B35] transition-colors no-underline"
-        >
-          <WalletCards size={14} className="text-[#647067]" aria-hidden="true" />
-          <span>Record Payment</span>
-        </Link>
-
-        <Link
-          role="menuitem"
-          to={`/invoices?farmerId=${encodeURIComponent(farmer.id)}`}
-          onClick={() => setOpen(false)}
-          className="flex items-center gap-2.5 px-3.5 py-1.5 text-[#17251C] hover:bg-emerald-50/50 hover:text-[#064B35] transition-colors no-underline"
-        >
-          <FileText size={14} className="text-[#647067]" aria-hidden="true" />
-          <span>View Bills</span>
-        </Link>
-
         <button
           role="menuitem"
           type="button"
@@ -108,23 +85,10 @@ export function FarmerActionMenu({
             setOpen(false);
             onDelete(farmer);
           }}
-          className={`w-full text-left flex items-center gap-2.5 px-3.5 py-1.5 border-t border-[#F1F5F3] mt-1 transition-colors cursor-pointer ${
-            farmer.totalWorks && farmer.totalWorks > 0
-              ? "text-amber-700 hover:bg-amber-50"
-              : "text-red-600 hover:bg-red-50"
-          }`}
+          className="w-full text-left flex items-center gap-2.5 px-3.5 py-1.5 border-t border-[#F1F5F3] mt-1 text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
         >
-          {farmer.totalWorks && farmer.totalWorks > 0 ? (
-            <>
-              <Archive size={14} className="text-amber-700" aria-hidden="true" />
-              <span>Archive Farmer</span>
-            </>
-          ) : (
-            <>
-              <Trash2 size={14} className="text-red-600" aria-hidden="true" />
-              <span>Delete</span>
-            </>
-          )}
+          <Trash2 size={14} className="text-red-600" aria-hidden="true" />
+          <span>Delete</span>
         </button>
       </ActionMenuPortal>
     </div>

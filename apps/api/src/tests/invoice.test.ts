@@ -76,6 +76,10 @@ describe("invoice issuance", () => {
       .map((item) => ("str" in item ? item.str : ""))
       .join(" ");
     expect(text).toContain("INR 6950.00");
+    expect(text).toContain("Total Acres: 3.5 Acres");
+    expect(text).toContain("Rate per Acre: INR 1700.00");
+    expect(text).toContain("Total Trips: 2 Trips");
+    expect(text).toContain("Rate per Trip: INR 500.00");
     expect(text).toContain(invoice.invoiceNumber);
     expect((await service.void("b", invoice.id, "Wrong work")).status).toBe(
       "VOID",

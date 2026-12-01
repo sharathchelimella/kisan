@@ -124,12 +124,49 @@ it("filters farmer and equipment without duplicating a package line", () => {
     (equipmentId) =>
       aggregateReport({ ...query, equipmentId }, packageSource).summary,
   );
-  expect(both.reduce((total, value) => total + value.workValuePaise, 0)).toBe(
+  expect(both.map((row) => row.workValuePaise)).toEqual([500000, 500000]);
+  expect(both.map((row) => row.outstandingPaise)).toEqual([250000, 250000]);
+  expect(aggregateReport(query, packageSource).summary.workValuePaise).toBe(
     500000,
   );
-  expect(both.reduce((total, value) => total + value.outstandingPaise, 0)).toBe(
-    250000,
+  expect(
+    aggregateReport(query, packageSource).equipment.map(
+      (row) => row.associatedWorkPaise,
+    ),
+  ).toEqual([500000, 500000]);
+  expect(
+    aggregateReport(query, packageSource).equipment.map(
+      (row) => row.collectionsPaise,
+    ),
+  ).toEqual([250000, 250000]);
+});
+it("builds village, work and same-cohort collection analysis from recorded data", () => {
+  const result = aggregateReport(
+    { ...query, groupBy: "year" },
+    {
+      ...source,
+      farmerNames: { "farmer-1": "Ravi Kumar" },
+      farmerVillages: { "farmer-1": "Madhapur" },
+      activeFarmerIds: ["farmer-1"],
+    },
   );
+  expect(result.series).toHaveLength(1);
+  expect(result.villages[0]).toMatchObject({
+    village: "Madhapur",
+    activeFarmers: 1,
+    completedJobs: 1,
+    workValuePaise: 500000,
+  });
+  expect(result.workRecords).toHaveLength(2);
+  expect(result.collectionAnalysis).toMatchObject({
+    billedPaise: 500000,
+    collectedPaise: 250000,
+    outstandingPaise: 250000,
+    collectionRatePct: 50,
+    weightedAvgPaymentDays: 1,
+    farmersWithOutstanding: 1,
+  });
+  expect(result.collectionAnalysis!.aging[0].amountPaise).toBe(250000);
 });
 it("shows collections for older work in the selected payment period", () => {
   const result = aggregateReport(

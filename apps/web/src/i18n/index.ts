@@ -8,6 +8,10 @@ import { settingsResources } from "./settings";
 import { workResources } from "./work";
 import { catalogResources } from "./catalog";
 import { farmerResources } from "./farmers";
+import { farmerAccountResources } from "./farmer-account";
+import { shellResources } from "./shell";
+import { collectionResources } from "./collection";
+import { expenseResources } from "./expenses";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { languageSchema } from "@kisan/contracts";
@@ -35,6 +39,10 @@ export async function setupLanguage() {
           reports: reportResources.en,
           settings: settingsResources.en,
           farmers: farmerResources.en,
+          farmerAccount: farmerAccountResources.en,
+          shell: shellResources.en,
+          collection: collectionResources.en,
+          expenses: expenseResources.en,
         },
       },
       te: {
@@ -51,6 +59,10 @@ export async function setupLanguage() {
           reports: reportResources.te,
           settings: settingsResources.te,
           farmers: farmerResources.te,
+          farmerAccount: farmerAccountResources.te,
+          shell: shellResources.te,
+          collection: collectionResources.te,
+          expenses: expenseResources.te,
         },
       },
       hi: {
@@ -67,6 +79,10 @@ export async function setupLanguage() {
           reports: reportResources.hi,
           settings: settingsResources.hi,
           farmers: farmerResources.hi,
+          farmerAccount: farmerAccountResources.hi,
+          shell: shellResources.hi,
+          collection: collectionResources.hi,
+          expenses: expenseResources.hi,
         },
       },
     },

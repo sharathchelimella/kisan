@@ -22,7 +22,9 @@ export function calculateFleetUtilization(
 ) {
   const activeAssets = equipment.filter(
     (item) =>
-      item.active && item.status !== "INACTIVE" && item.status !== "MAINTENANCE",
+      item.active &&
+      item.status !== "INACTIVE" &&
+      item.status !== "MAINTENANCE",
   );
   const eligible = activeAssets.filter((item) => {
     const row = byId[item.id];
@@ -82,10 +84,15 @@ export type EquipmentWork = {
   history: {
     jobId: string;
     date: string;
+    farmerId: string;
+    farmerName?: string;
     service: string;
     equipmentIds: string[];
     quantity: string;
     unit: string;
+    totalMinutes?: number;
+    ratePaise?: number;
+    operatingHours?: number;
     workPaise: number;
   }[];
 };
@@ -95,6 +102,7 @@ export function calculateEquipmentAnalytics(
   jobs: Job[],
   from?: string,
   to?: string,
+  farmerNames: Record<string, string> = {},
 ) {
   const complete = jobs.filter(
     (job) => job.state === "COMPLETED" || job.state === "BILLED",
@@ -122,7 +130,8 @@ export function calculateEquipmentAnalytics(
     const jobAssets = new Set<string>();
     const partnerJobs = new Map<string, Set<string>>();
     for (const line of job.lines) {
-      if (line.operatingHours === undefined) businessOperatingHoursComplete = false;
+      if (line.operatingHours === undefined)
+        businessOperatingHoursComplete = false;
       else businessOperatingHours += Number(line.operatingHours);
       const ids = [...new Set(line.equipmentIds)].filter((id) => byId[id]);
       for (const id of ids) {
@@ -155,10 +164,23 @@ export function calculateEquipmentAnalytics(
         row.history.push({
           jobId: job.id,
           date: job.workDate,
+          farmerId: job.farmerId,
+          farmerName: farmerNames[job.farmerId],
           service: line.serviceNameSnapshot,
           equipmentIds: ids,
           quantity: line.quantity,
           unit: line.unit,
+          ...(line.totalMinutes !== undefined && {
+            totalMinutes: line.totalMinutes,
+          }),
+          ratePaise:
+            line.pricingMode === "CUSTOM_TOTAL"
+              ? undefined
+              : (line.agreedRatePaise ?? line.defaultRateSnapshotPaise),
+          operatingHours:
+            line.operatingHours === undefined
+              ? undefined
+              : Number(line.operatingHours),
           workPaise: line.totalPaise,
         });
         for (const otherId of ids) {

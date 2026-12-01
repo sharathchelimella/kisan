@@ -1,15 +1,20 @@
 import { istDateString } from "@kisan/domain";
 import type { ReportReadRepository } from "./report.service";
 import { loadBusinessAnalyticsSource } from "./business-analytics";
+import { Business } from "../models/Business.model";
 
 export const mongoReports: ReportReadRepository = {
   async read(businessId, query) {
-    const source = await loadBusinessAnalyticsSource(businessId, {
-      ...(query.farmerId && { farmerId: query.farmerId }),
-      jobFrom: query.from,
-      jobTo: query.to,
-    });
+    const [source, business] = await Promise.all([
+      loadBusinessAnalyticsSource(businessId, {
+        ...(query.farmerId && { farmerId: query.farmerId }),
+        jobFrom: query.from,
+        jobTo: query.to,
+      }),
+      Business.findById(businessId).select("name").lean(),
+    ]);
     return {
+      businessName: business?.name ?? "Kisan Machinery Manager",
       jobs: source.jobs.map((job) => ({
         id: job.id,
         farmerId: job.farmerId,
@@ -31,6 +36,8 @@ export const mongoReports: ReportReadRepository = {
         .filter((invoice) => istDateString(invoice.issuedAt) <= query.asOf)
         .map((invoice) => ({
           id: invoice.id,
+          jobId: invoice.jobId,
+          workDate: invoice.workDate,
           farmerId: invoice.farmerId ?? "",
           issuedDate: istDateString(invoice.issuedAt),
           village: invoice.farmerSnapshot.village,
@@ -73,6 +80,9 @@ export const mongoReports: ReportReadRepository = {
       farmerNames: Object.fromEntries(
         source.farmers.map((f) => [f.id, f.name]),
       ),
+      activeFarmerIds: source.farmers
+        .filter((f) => !f.archivedAt)
+        .map((f) => f.id),
     };
   },
 };

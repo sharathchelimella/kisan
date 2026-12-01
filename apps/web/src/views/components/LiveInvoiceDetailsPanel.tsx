@@ -8,7 +8,7 @@ import {
   Printer,
   MessageCircle,
 } from "lucide-react";
-import { formatDurationLabel, formatTime12h } from "@kisan/domain";
+import { farmerWorkBillingDisplay, formatTime12h } from "@kisan/domain";
 import type { ExtendedInvoice } from "../../services/invoices";
 
 export interface LiveInvoiceDetailsPanelProps {
@@ -78,18 +78,38 @@ export function LiveInvoiceDetailsPanel({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3.5">
           {/* Left Card: Farmer Details */}
           <div className="p-3 rounded-xl border border-gray-100 bg-white">
-            <h4 className="text-xs font-bold text-gray-900 mb-2">Farmer Details</h4>
+            <h4 className="text-xs font-bold text-gray-900 mb-2">
+              Farmer Details
+            </h4>
             <div className="space-y-1.5 text-xs text-gray-700">
               <div className="flex items-center gap-2">
-                <User size={13} className="text-gray-400 shrink-0" aria-hidden="true" />
-                <span className="font-semibold text-gray-900">{invoice.farmerSnapshot.name}</span>
+                <User
+                  size={13}
+                  className="text-gray-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="font-semibold text-gray-900">
+                  {invoice.farmerSnapshot.name}
+                </span>
               </div>
               <div className="flex items-center gap-2">
-                <Phone size={13} className="text-gray-400 shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">{invoice.farmerPhone || invoice.farmerSnapshot.mobile || "+91 98765 43210"}</span>
+                <Phone
+                  size={13}
+                  className="text-gray-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="tabular-nums">
+                  {invoice.farmerPhone ||
+                    invoice.farmerSnapshot.mobile ||
+                    "+91 98765 43210"}
+                </span>
               </div>
               <div className="flex items-center gap-2">
-                <MapPin size={13} className="text-gray-400 shrink-0" aria-hidden="true" />
+                <MapPin
+                  size={13}
+                  className="text-gray-400 shrink-0"
+                  aria-hidden="true"
+                />
                 <span>{invoice.farmerSnapshot.village} Village</span>
               </div>
             </div>
@@ -100,11 +120,15 @@ export function LiveInvoiceDetailsPanel({
             <div className="space-y-2 text-xs tabular-nums">
               <div className="flex items-center justify-between">
                 <span className="text-gray-500">Bill Date:</span>
-                <span className="font-semibold text-gray-900">{invoice.workDate}</span>
+                <span className="font-semibold text-gray-900">
+                  {invoice.workDate}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-gray-500">Work Date:</span>
-                <span className="font-semibold text-gray-900">{invoice.workDate}</span>
+                <span className="font-semibold text-gray-900">
+                  {invoice.workDate}
+                </span>
               </div>
             </div>
           </div>
@@ -119,7 +143,7 @@ export function LiveInvoiceDetailsPanel({
                 <tr className="bg-gray-50/80 text-gray-600 font-semibold border-b border-gray-100">
                   <th className="py-2 px-2.5 w-6">#</th>
                   <th className="py-2 px-2.5">Machinery / Work</th>
-                  <th className="py-2 px-2.5">Area / Trips</th>
+                  <th className="py-2 px-2.5">Billing Quantity</th>
                   <th className="py-2 px-2.5">Rate</th>
                   <th className="py-2 px-2.5 text-center">Status</th>
                   <th className="py-2 px-2.5 text-right">Amount</th>
@@ -127,7 +151,11 @@ export function LiveInvoiceDetailsPanel({
               </thead>
               <tbody className="divide-y divide-gray-100 tabular-nums">
                 {invoice.lines.map((line, idx) => {
-                  const lineRate = line.ratePaise ? `₹${(line.ratePaise / 100).toLocaleString("en-IN")} / ${line.unit.toLowerCase()}` : "-";
+                  const billing = farmerWorkBillingDisplay(line);
+                  const lineRate =
+                    line.ratePaise !== undefined
+                      ? `₹${(line.ratePaise / 100).toLocaleString("en-IN")} / ${billing.rateUnit}`
+                      : "Rate not recorded";
                   const lineAmount = `₹${(line.amountPaise / 100).toLocaleString("en-IN")}`;
                   const lineStatus =
                     line.status ??
@@ -146,37 +174,40 @@ export function LiveInvoiceDetailsPanel({
                         : "Unpaid";
 
                   return (
-                    <tr key={line.lineId || idx} className="hover:bg-gray-50/40">
-                      <td className="py-2 px-2.5 text-gray-500 font-medium">{idx + 1}</td>
+                    <tr
+                      key={line.lineId || idx}
+                      className="hover:bg-gray-50/40"
+                    >
+                      <td className="py-2 px-2.5 text-gray-500 font-medium">
+                        {idx + 1}
+                      </td>
                       <td className="py-2 px-2.5">
-                        <p className="font-semibold text-gray-900">{line.serviceName}</p>
-                        {line.paidPaise !== undefined && line.duePaise !== undefined && line.paidPaise > 0 && (
-                          <p className="text-[10px] text-gray-500">
-                            Paid ₹{(line.paidPaise / 100).toLocaleString("en-IN")}
-                            {line.duePaise > 0
-                              ? ` • Due ₹${(line.duePaise / 100).toLocaleString("en-IN")}`
-                              : ""}
-                          </p>
-                        )}
+                        <p className="font-semibold text-gray-900">
+                          {line.serviceName}
+                        </p>
+                        {line.paidPaise !== undefined &&
+                          line.duePaise !== undefined &&
+                          line.paidPaise > 0 && (
+                            <p className="text-[10px] text-gray-500">
+                              Paid ₹
+                              {(line.paidPaise / 100).toLocaleString("en-IN")}
+                              {line.duePaise > 0
+                                ? ` • Due ₹${(line.duePaise / 100).toLocaleString("en-IN")}`
+                                : ""}
+                            </p>
+                          )}
                       </td>
                       <td className="py-2 px-2.5 text-gray-700">
-                        <div>
-                          {line.unit === "TRIP"
-                            ? `${line.quantity} Trips`
-                            : line.unit === "HOUR"
-                              ? line.totalMinutes
-                                ? `${formatDurationLabel(line.totalMinutes)} (${line.quantity} Hrs)`
-                                : `${line.quantity} Hours`
-                              : line.unit === "FIXED"
-                                ? "Fixed"
-                                : `${line.quantity} Acres`}
-                        </div>
-                        {line.unit === "HOUR" && line.startTime && line.endTime && (
-                          <div className="text-[10px] text-gray-500">
-                            {formatTime12h(line.startTime)} – {formatTime12h(line.endTime)}
-                            {line.endsNextDay ? " (Next Day)" : ""}
-                          </div>
-                        )}
+                        <div>{billing.quantityValue}</div>
+                        {line.unit === "HOUR" &&
+                          line.startTime &&
+                          line.endTime && (
+                            <div className="text-[10px] text-gray-500">
+                              {formatTime12h(line.startTime)} –{" "}
+                              {formatTime12h(line.endTime)}
+                              {line.endsNextDay ? " (Next Day)" : ""}
+                            </div>
+                          )}
                       </td>
                       <td className="py-2 px-2.5 text-gray-700">{lineRate}</td>
                       <td className="py-2 px-2.5 text-center">
@@ -192,7 +223,9 @@ export function LiveInvoiceDetailsPanel({
                           {statusLabel}
                         </span>
                       </td>
-                      <td className="py-2 px-2.5 font-bold text-gray-900 text-right">{lineAmount}</td>
+                      <td className="py-2 px-2.5 font-bold text-gray-900 text-right">
+                        {lineAmount}
+                      </td>
                     </tr>
                   );
                 })}
@@ -205,17 +238,23 @@ export function LiveInvoiceDetailsPanel({
         <div className="space-y-2 text-xs border-t border-gray-100 pt-3 tabular-nums">
           <div className="flex items-center justify-between">
             <span className="text-gray-600 font-medium">Total Amount</span>
-            <span className="font-extrabold text-gray-900 text-sm">₹{totalFormatted}</span>
+            <span className="font-extrabold text-gray-900 text-sm">
+              ₹{totalFormatted}
+            </span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-gray-600 font-medium">Amount Paid</span>
-            <span className="font-bold text-[#16812F] text-xs">₹{paidFormatted}</span>
+            <span className="font-bold text-[#16812F] text-xs">
+              ₹{paidFormatted}
+            </span>
           </div>
 
           {/* Pending Amount Banner matching bills.jpeg */}
           <div className="p-2.5 rounded-xl bg-[#FDE7E7] border border-[#FBCFE8]/40 flex items-center justify-between">
             <span className="font-bold text-[#B91C1C]">Pending Amount</span>
-            <span className="font-extrabold text-[#B91C1C] text-sm sm:text-base">₹{dueFormatted}</span>
+            <span className="font-extrabold text-[#B91C1C] text-sm sm:text-base">
+              ₹{dueFormatted}
+            </span>
           </div>
 
           {/* Payment Status Row */}
@@ -226,8 +265,8 @@ export function LiveInvoiceDetailsPanel({
                 isPaid
                   ? "bg-[#DDF5DF] text-[#166534]"
                   : isPartial
-                  ? "bg-[#FFF0C5] text-[#A16207]"
-                  : "bg-[#FDE7E7] text-[#B91C1C]"
+                    ? "bg-[#FFF0C5] text-[#A16207]"
+                    : "bg-[#FDE7E7] text-[#B91C1C]"
               }`}
             >
               {isPaid ? "Paid" : isPartial ? "Partially Paid" : "Pending"}

@@ -1,5 +1,6 @@
-import { useState, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState, useMemo, useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Search,
@@ -13,10 +14,12 @@ import { useDashboard } from "../../controllers/useDashboard";
 import { formatInr } from "../components/KpiCard";
 import {
   getActivityMeta,
-  getActivityRoute,
   type RecentActivityItem,
 } from "../components/DashboardSections";
 import { Loading } from "../components/ui";
+import { activityHistoryRows } from "../../models/activity-history";
+import { expensesClient } from "../../services/expenses";
+import { subscribeDataSync } from "../../services/sync";
 
 const today = () =>
   new Intl.DateTimeFormat("en-CA", {
@@ -27,15 +30,24 @@ const today = () =>
   }).format(new Date());
 
 export function ActivityHistoryPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const current = today();
 
   const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState("ALL");
-  const [fromDate, setFromDate] = useState(current.slice(0, 7) + "-01");
-  const [toDate, setToDate] = useState(current);
+  const [typeFilter, setTypeFilter] = useState(() => {
+    const requested = params.get("type");
+    return requested && ["WORK", "PAYMENT", "FARMER", "MACHINERY", "EXPENSE"].includes(requested)
+      ? requested
+      : "ALL";
+  });
+  const [fromDate, setFromDate] = useState(params.get("from") || current.slice(0, 7) + "-01");
+  const [toDate, setToDate] = useState(params.get("to") || current);
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [page, setPage] = useState(1);
+  const [expenseActivities, setExpenseActivities] = useState<RecentActivityItem[]>([]);
+  const [expenseRevision, setExpenseRevision] = useState(0);
   const pageSize = 8;
 
   const { data, loading, error } = useDashboard({
@@ -44,9 +56,24 @@ export function ActivityHistoryPage() {
     asOf: current,
   });
 
+  useEffect(() => subscribeDataSync(["expenses"], () => setExpenseRevision((value) => value + 1)), []);
+  useEffect(() => {
+    let active = true;
+    expensesClient.activities(fromDate, toDate).then((items) => {
+      if (!active) return;
+      setExpenseActivities(items.map((item) => ({
+        id: item.id, kind: item.kind, entityType: "EXPENSE", entityId: item.expenseId,
+        date: item.date, timestamp: item.timestamp, farmerName: item.title,
+        label: item.kind === "EXPENSE_VOIDED" ? `${t("expenses.void")} · ${item.title}` : item.kind === "EXPENSE_UPDATED" ? `${t("expenses.editAction")} · ${item.title}` : `${t("expenses.add")} · ${item.title}`,
+        amountPaise: item.amountPaise, status: item.status,
+      })));
+    }).catch(() => { if (active) setExpenseActivities([]); });
+    return () => { active = false; };
+  }, [fromDate, toDate, expenseRevision, t]);
+
   const baseActivities: RecentActivityItem[] = useMemo(() => {
-    return data?.recentActivity ?? [];
-  }, [data]);
+    return [...activityHistoryRows(data?.recentActivity ?? []), ...expenseActivities];
+  }, [data, expenseActivities]);
 
   // Filtered & Sorted Activities
   const filteredActivities = useMemo(() => {
@@ -167,7 +194,7 @@ export function ActivityHistoryPage() {
       <div className="bg-white rounded-2xl border border-[#E2E8E5] p-4 shadow-sm space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
           {/* Search Box */}
-          <div className="lg:col-span-4 relative">
+          <div className="lg:col-span-3 relative">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B] pointer-events-none" aria-hidden="true" />
             <input
               type="search"
@@ -185,7 +212,7 @@ export function ActivityHistoryPage() {
           </div>
 
           {/* Activity Type Dropdown */}
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-4">
             <select
               name="activityTypeFilter"
               aria-label="Filter by activity type"
@@ -198,10 +225,10 @@ export function ActivityHistoryPage() {
             >
               <option value="ALL">All Activity Types</option>
               <option value="WORK">Work Records (Completed / Scheduled)</option>
-              <option value="INVOICE">Invoices Issued</option>
               <option value="PAYMENT">Payments Received</option>
               <option value="FARMER">Farmer Registrations</option>
               <option value="MACHINERY">Machinery Fleet</option>
+              <option value="EXPENSE">{t("expenses.title")}</option>
             </select>
           </div>
 
@@ -278,9 +305,20 @@ export function ActivityHistoryPage() {
       )}
 
       {/* Main Activities Table */}
-      <div className="bg-white rounded-2xl border border-[#E2E8E5] p-5 shadow-sm">
-        <div className="overflow-x-auto custom-scrollbar">
-          <table className="w-full text-left text-xs border-collapse">
+      <div className="bg-white rounded-2xl border border-[#E2E8E5] p-3 sm:p-5 shadow-sm">
+        <p className="mb-2 text-[11px] text-[#64748B] sm:hidden">
+          Swipe sideways to view all columns.
+        </p>
+        <div className="overflow-x-auto custom-scrollbar" role="region" aria-label="Activity table, scroll horizontally for more columns" tabIndex={0}>
+          <table className="w-full min-w-[820px] table-fixed text-left text-xs border-collapse">
+            <colgroup>
+              <col className="w-[15%]" />
+              <col className="w-[17%]" />
+              <col className="w-[32%]" />
+              <col className="w-[16%]" />
+              <col className="w-[11%]" />
+              <col className="w-[9%]" />
+            </colgroup>
             <thead>
               <tr className="border-b border-[#E2E8E5] text-[#64748B] font-semibold bg-[#F7F9F8]">
                 <th className="py-3 px-3.5 rounded-l-lg">Activity</th>
@@ -288,14 +326,13 @@ export function ActivityHistoryPage() {
                 <th className="py-3 px-3.5">Description / Service</th>
                 <th className="py-3 px-3.5">Date & Time</th>
                 <th className="py-3 px-3.5 text-right">Amount</th>
-                <th className="py-3 px-3.5 text-center">Status</th>
-                <th className="py-3 px-3.5 text-right rounded-r-lg">Action</th>
+                <th className="py-3 px-3.5 text-center rounded-r-lg">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E8E5]/70">
               {paginatedActivities.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-[#64748B]">
+                  <td colSpan={6} className="py-12 text-center text-[#64748B]">
                     No activities found matching your search and filter criteria.
                   </td>
                 </tr>
@@ -303,8 +340,6 @@ export function ActivityHistoryPage() {
                 paginatedActivities.map((row) => {
                   const meta = getActivityMeta(row.kind);
                   const Icon = meta.icon;
-                  const detailsUrl = getActivityRoute(row);
-
                   return (
                     <tr key={row.id} className="hover:bg-emerald-50/20 transition-colors">
                       {/* Activity Type Badge & Icon */}
@@ -318,7 +353,7 @@ export function ActivityHistoryPage() {
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full font-bold text-[10px] border ${meta.badgeClass}`}
                           >
-                            {meta.label}
+                            {row.kind.includes("EXPENSE") ? t("expenses.title") : meta.label}
                           </span>
                         </div>
                       </td>
@@ -381,16 +416,6 @@ export function ActivityHistoryPage() {
                         </span>
                       </td>
 
-                      {/* Action */}
-                      <td className="py-3 px-3.5 text-right whitespace-nowrap">
-                        <Link
-                          to={detailsUrl}
-                          className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-50 text-[#15803D] hover:bg-[#15803D] hover:text-white font-semibold text-xs transition-colors no-underline"
-                        >
-                          <span>View Details</span>
-                          <ChevronRight size={13} />
-                        </Link>
-                      </td>
                     </tr>
                   );
                 })

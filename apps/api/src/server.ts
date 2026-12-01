@@ -5,6 +5,7 @@ import { AllocationModel } from "./models/Allocation.model";
 import { EquipmentModel } from "./models/Equipment.model";
 import { ServiceModel } from "./models/Service.model";
 import { FarmerModel } from "./models/Farmer.model";
+import { ExpenseModel } from "./models/Expense.model";
 import { createAuthService } from "./services/auth.service";
 import {
   initializeAuthCollections,
@@ -26,6 +27,7 @@ async function main() {
     await InvoiceModel.createIndexes();
     await ReceiptModel.createIndexes();
     await AllocationModel.createIndexes();
+    await ExpenseModel.createIndexes();
   }
   const server = createApp({
     auth: env.MONGODB_URI

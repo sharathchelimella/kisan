@@ -4,7 +4,13 @@ import { existsSync } from "node:fs";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { istDateString } from "@kisan/domain";
+import {
+  farmerWorkRecords,
+  farmerWorkBillingDisplay,
+  filterFarmerWorkRecords,
+  summarizeFarmerWorkRecords,
+  istDateString,
+} from "@kisan/domain";
 import { issueRegistrationCode } from "../services/auth.crypto";
 import { createAuthService } from "../services/auth.service";
 import {
@@ -71,6 +77,164 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
 }, 120_000);
 
+it("keeps four dated sample works and six real receipts in their individual work accounts", async () => {
+  const { cookie, businessId } = await createOwnerSession("workwise-sample");
+  const farmer = (
+    await api<{ id: string }>("/farmers", {
+      method: "POST",
+      cookie,
+      body: { name: "Sample Workwise Farmer", village: "Sample Village" },
+    })
+  ).data;
+  const tractor = (
+    await api<{ id: string }>("/equipment", {
+      method: "POST",
+      cookie,
+      body: {
+        name: "Mahindra Tractor",
+        kind: "TRACTOR",
+        active: true,
+        status: "ACTIVE",
+      },
+    })
+  ).data;
+  const tools = await Promise.all(
+    ["ROTAVATOR", "PLOUGH", "CULTIVATOR"].map(
+      async (kind) =>
+        (
+          await api<{ id: string }>("/equipment", {
+            method: "POST",
+            cookie,
+            body: { name: kind, kind, active: true, status: "ACTIVE" },
+          })
+        ).data,
+    ),
+  );
+  const serviceSpecs = [
+    { name: "Rotavator", rate: 150000, tool: tools[0].id },
+    { name: "Ploughing", rate: 120000, tool: tools[1].id },
+    { name: "Cultivator", rate: 100000, tool: tools[2].id },
+  ];
+  const services = await Promise.all(
+    serviceSpecs.map(
+      async (spec) =>
+        (
+          await api<{ id: string }>("/services", {
+            method: "POST",
+            cookie,
+            body: {
+              name: spec.name,
+              unit: "ACRE",
+              defaultRatePaise: spec.rate,
+              equipmentIds: [tractor.id, spec.tool],
+              active: true,
+            },
+          })
+        ).data,
+    ),
+  );
+  const workSpecs = [
+    { date: "2026-11-20", service: 0, quantity: "4" },
+    { date: "2026-11-24", service: 1, quantity: "3" },
+    { date: "2026-11-27", service: 2, quantity: "5" },
+    { date: "2025-12-15", service: 0, quantity: "2" },
+  ];
+  const jobs: Array<{ id: string; invoiceId: string }> = [];
+  for (const [index, spec] of workSpecs.entries()) {
+    const job = await api<{ id: string; invoiceId: string }>("/jobs", {
+      method: "POST",
+      cookie,
+      key: `workwise-sample-job-${index}`,
+      body: {
+        farmerId: farmer.id,
+        workDate: spec.date,
+        village: "Sample Village",
+        state: "COMPLETED",
+        lines: [
+          {
+            serviceId: services[spec.service].id,
+            equipmentIds: [tractor.id, serviceSpecs[spec.service].tool],
+            unit: "ACRE",
+            quantity: spec.quantity,
+            pricingMode: "DEFAULT_RATE",
+          },
+        ],
+      },
+    });
+    expect(job.status).toBe(201);
+    jobs.push(job.data);
+  }
+  const receiptSpecs = [
+    { job: 0, date: "2026-11-22", amount: 200000, method: "CASH" },
+    { job: 0, date: "2026-11-25", amount: 100000, method: "UPI" },
+    { job: 0, date: "2026-11-28", amount: 50000, method: "CASH" },
+    { job: 1, date: "2026-11-26", amount: 360000, method: "CASH" },
+    { job: 3, date: "2025-12-17", amount: 100000, method: "CASH" },
+    { job: 3, date: "2026-01-05", amount: 200000, method: "UPI" },
+  ];
+  for (const [index, spec] of receiptSpecs.entries()) {
+    const receipt = await api("/payments/receipts", {
+      method: "POST",
+      cookie,
+      key: `workwise-sample-receipt-${index}`,
+      body: {
+        invoiceId: jobs[spec.job].invoiceId,
+        jobId: jobs[spec.job].id,
+        amountPaise: spec.amount,
+        method: spec.method,
+        paymentDate: spec.date,
+      },
+    });
+    expect(receipt.status).toBe(201);
+  }
+  const response = await api<import("@kisan/contracts").FarmerStatement>(
+    `/farmers/${farmer.id}/statement`,
+    { cookie },
+  );
+  expect(response.status).toBe(200);
+  expect(response.data.kpis).toEqual({
+    completedWorks: 4,
+    totalAmountPaise: 1760000,
+    totalPaidPaise: 1010000,
+    pendingAmountPaise: 750000,
+  });
+  const records = farmerWorkRecords(response.data);
+  expect(summarizeFarmerWorkRecords(records)).toMatchObject({
+    recordCount: 4,
+    completedWorks: 4,
+    totalPaise: 1760000,
+    paidPaise: 1010000,
+    pendingPaise: 750000,
+  });
+  expect(
+    records.find((record) => record.jobId === jobs[0].id)?.payments,
+  ).toHaveLength(3);
+  expect(
+    records.find((record) => record.jobId === jobs[2].id)?.payments,
+  ).toHaveLength(0);
+  const year2025 = filterFarmerWorkRecords(records, { year: "2025" });
+  expect(year2025[0].payments.map((payment) => payment.paymentDate)).toContain(
+    "2026-01-05",
+  );
+  expect(summarizeFarmerWorkRecords(year2025)).toMatchObject({
+    recordCount: 1,
+    totalPaise: 300000,
+    paidPaise: 300000,
+    pendingPaise: 0,
+  });
+  expect(
+    summarizeFarmerWorkRecords(
+      filterFarmerWorkRecords(records, { year: "2026" }),
+    ),
+  ).toMatchObject({
+    recordCount: 3,
+    totalPaise: 1460000,
+    paidPaise: 710000,
+    pendingPaise: 750000,
+  });
+  expect(await reconcileBusiness(businessId)).toEqual([]);
+}, 120_000);
+
 afterAll(async () => {
   if (server) {
     await new Promise<void>((resolve, reject) =>
@@ -105,9 +269,10 @@ async function api<T = unknown>(
   const response = await fetch(base + path, {
     method: options.method ?? "GET",
     headers: {
-      ...((options.method && options.method !== "GET") && {
-        "X-Kisan-Request": "1",
-      }),
+      ...(options.method &&
+        options.method !== "GET" && {
+          "X-Kisan-Request": "1",
+        }),
       ...(options.body !== undefined && {
         "Content-Type": "application/json",
       }),
@@ -172,7 +337,11 @@ it("enforces complete single-source-of-truth synchronization and reconciliation 
   const farmerRes = await api<{ id: string }>("/farmers", {
     method: "POST",
     cookie,
-    body: { name: "Ramesh Reddy", village: "Lingampalli", mobile: "9876543210" },
+    body: {
+      name: "Ramesh Reddy",
+      village: "Lingampalli",
+      mobile: "9876543210",
+    },
   });
   expect(farmerRes.status).toBe(201);
   const farmerId = farmerRes.data.id;
@@ -214,6 +383,12 @@ it("enforces complete single-source-of-truth synchronization and reconciliation 
     fleetUtilizationPct?: number;
     machineryUtilizationPct?: number;
     machineryStats: MachineryStatRow[];
+    recentActivity: Array<{ kind: string; entityId?: string; label: string }>;
+    pendingPaymentsTopFarmers: Array<{
+      farmerId?: string;
+      unpaidWorksCount?: number;
+      pendingPaise: number;
+    }>;
   };
 
   // Zero-work check: both equipment appear on Dashboard with "Not enough data" (undefined pct)
@@ -302,27 +477,30 @@ it("enforces complete single-source-of-truth synchronization and reconciliation 
   const invoiceId = jobRes.data.invoiceId!;
 
   // Duplicate retry with same idempotency key returns identical job & invoice
-  const retryJob = await api<{ id: string; invoiceId: string | null }>("/jobs", {
-    method: "POST",
-    cookie,
-    key: "auto-bill-job-001",
-    body: {
-      farmerId,
-      workDate: today,
-      village: "Lingampalli",
-      state: "COMPLETED",
-      lines: [
-        {
-          serviceId,
-          equipmentIds: [tractorId, rotavatorId],
-          unit: "ACRE",
-          quantity: "4",
-          operatingHours: "3",
-          pricingMode: "DEFAULT_RATE",
-        },
-      ],
+  const retryJob = await api<{ id: string; invoiceId: string | null }>(
+    "/jobs",
+    {
+      method: "POST",
+      cookie,
+      key: "auto-bill-job-001",
+      body: {
+        farmerId,
+        workDate: today,
+        village: "Lingampalli",
+        state: "COMPLETED",
+        lines: [
+          {
+            serviceId,
+            equipmentIds: [tractorId, rotavatorId],
+            unit: "ACRE",
+            quantity: "4",
+            operatingHours: "3",
+            pricingMode: "DEFAULT_RATE",
+          },
+        ],
+      },
     },
-  });
+  );
   expect(retryJob.data.id).toBe(jobId);
   expect(retryJob.data.invoiceId).toBe(invoiceId);
 
@@ -335,6 +513,23 @@ it("enforces complete single-source-of-truth synchronization and reconciliation 
   expect(dash.completedJobCount).toBe(1);
   expect(dash.workValuePaise).toBe(600000);
   expect(dash.outstandingPaise).toBe(600000);
+  expect(
+    dash.recentActivity.filter((item) => item.entityId === jobId),
+  ).toHaveLength(1);
+  expect(
+    dash.recentActivity.find((item) => item.entityId === jobId)?.label,
+  ).toContain("Work recorded and billed");
+  expect(
+    dash.recentActivity.some(
+      (item) =>
+        item.kind === "INVOICE_GENERATED" && item.entityId === invoiceId,
+    ),
+  ).toBe(false);
+  expect(dash.pendingPaymentsTopFarmers[0]).toMatchObject({
+    farmerId,
+    unpaidWorksCount: 1,
+    pendingPaise: 600000,
+  });
   expect(dash.machineryUtilizationPct).toBe(30);
   const tStat = dash.machineryStats.find((m) => m.equipmentId === tractorId)!;
   const rStat = dash.machineryStats.find((m) => m.equipmentId === rotavatorId)!;
@@ -392,8 +587,9 @@ it("enforces complete single-source-of-truth synchronization and reconciliation 
   const fullReceiptId = fullRes.data.receipt.id;
 
   type PaySummary = { totalPaidPaise: number; pendingPaise: number };
-  const paySummaryPaid = (await api<PaySummary>("/payments/summary", { cookie }))
-    .data;
+  const paySummaryPaid = (
+    await api<PaySummary>("/payments/summary", { cookie })
+  ).data;
   expect(paySummaryPaid.totalPaidPaise).toBe(600000);
   expect(paySummaryPaid.pendingPaise).toBe(0);
 
@@ -438,6 +634,12 @@ it("enforces complete single-source-of-truth synchronization and reconciliation 
   expect(dashFinal.data.workValuePaise).toBe(600000);
   expect(dashFinal.data.collectionsPaise).toBe(200000);
   expect(dashFinal.data.outstandingPaise).toBe(400000);
+  expect(dashFinal.data.completedJobCount).toBe(1);
+  expect(dashFinal.data.pendingPaymentsTopFarmers[0]).toMatchObject({
+    farmerId,
+    unpaidWorksCount: 1,
+    pendingPaise: 400000,
+  });
   expect(repFinal.data.summary.workValuePaise).toBe(600000);
   expect(repFinal.data.summary.collectionsPaise).toBe(200000);
   expect(repFinal.data.summary.outstandingPaise).toBe(400000);
@@ -473,7 +675,12 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
   const eqRes = await api<{ id: string }>("/equipment", {
     method: "POST",
     cookie,
-    body: { name: "Tractor 575", kind: "TRACTOR", active: true, status: "ACTIVE" },
+    body: {
+      name: "Tractor 575",
+      kind: "TRACTOR",
+      active: true,
+      status: "ACTIVE",
+    },
   });
   const eqId = eqRes.data.id;
   const srvRes = await api<{ id: string }>("/services", {
@@ -490,7 +697,11 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
   const serviceId = srvRes.data.id;
 
   // Create two completed auto-billed jobs: ₹6,000 + ₹4,500 = ₹10,500
-  const j1 = await api<{ id: string; invoiceId: string; invoiceNumber: string }>("/jobs", {
+  const j1 = await api<{
+    id: string;
+    invoiceId: string;
+    invoiceNumber: string;
+  }>("/jobs", {
     method: "POST",
     cookie,
     key: "khata-job-1",
@@ -499,10 +710,22 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
       workDate: today,
       village: "Madhapur",
       state: "COMPLETED",
-      lines: [{ serviceId, equipmentIds: [eqId], unit: "ACRE", quantity: "4", pricingMode: "DEFAULT_RATE" }],
+      lines: [
+        {
+          serviceId,
+          equipmentIds: [eqId],
+          unit: "ACRE",
+          quantity: "4",
+          pricingMode: "DEFAULT_RATE",
+        },
+      ],
     },
   });
-  const j2 = await api<{ id: string; invoiceId: string; invoiceNumber: string }>("/jobs", {
+  const j2 = await api<{
+    id: string;
+    invoiceId: string;
+    invoiceNumber: string;
+  }>("/jobs", {
     method: "POST",
     cookie,
     key: "khata-job-2",
@@ -511,7 +734,15 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
       workDate: today,
       village: "Madhapur",
       state: "COMPLETED",
-      lines: [{ serviceId, equipmentIds: [eqId], unit: "ACRE", quantity: "3", pricingMode: "DEFAULT_RATE" }],
+      lines: [
+        {
+          serviceId,
+          equipmentIds: [eqId],
+          unit: "ACRE",
+          quantity: "3",
+          pricingMode: "DEFAULT_RATE",
+        },
+      ],
     },
   });
   expect(j1.status).toBe(201);
@@ -519,7 +750,10 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
 
   // Farmer lump-sum payment ₹8,000 allocates ₹6,000 -> Bill 1 PAID, ₹2,000 -> Bill 2 PARTIAL
   const farmerPay = await api<{
-    receipt: { id: string; allocations: { invoiceId: string; amountPaise: number }[] };
+    receipt: {
+      id: string;
+      allocations: { invoiceId: string; amountPaise: number }[];
+    };
     invoices: { invoiceId: string; status: string; duePaise: number }[];
   }>("/payments/farmer", {
     method: "POST",
@@ -566,7 +800,12 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
 
   // Verify Khata statement & PDF have zero "unbilled" text and exact closing balance ₹2,000
   const stmtRes = await api<{
-    kpis: { completedWorks: number; totalAmountPaise: number; totalPaidPaise: number; pendingAmountPaise: number };
+    kpis: {
+      completedWorks: number;
+      totalAmountPaise: number;
+      totalPaidPaise: number;
+      pendingAmountPaise: number;
+    };
     ledger: { runningBalancePaise: number }[];
   }>(`/farmers/${farmerId}/statement`, { cookie });
   expect(stmtRes.status).toBe(200);
@@ -586,9 +825,7 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
     data: new Uint8Array(await pdfRes.arrayBuffer()),
     useSystemFonts: true,
   }).promise;
-  const pdfText = (
-    await (await pdfDoc.getPage(1)).getTextContent()
-  ).items
+  const pdfText = (await (await pdfDoc.getPage(1)).getTextContent()).items
     .map((item) => ("str" in item ? item.str : ""))
     .join(" ");
   expect(pdfText.toLowerCase()).not.toContain("unbilled");
@@ -607,7 +844,11 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
   expect(stmtAfterRev.data.kpis.pendingAmountPaise).toBe(1000000);
 
   // Draft job creates zero financial charge; correcting + cancelling unpaid job works cleanly
-  const draft = await api<{ id: string; state: string; invoiceId: string | null }>("/jobs", {
+  const draft = await api<{
+    id: string;
+    state: string;
+    invoiceId: string | null;
+  }>("/jobs", {
     method: "POST",
     cookie,
     body: {
@@ -615,41 +856,67 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
       workDate: today,
       village: "Madhapur",
       state: "DRAFT",
-      lines: [{ serviceId, equipmentIds: [eqId], unit: "ACRE", quantity: "2", pricingMode: "DEFAULT_RATE" }],
+      lines: [
+        {
+          serviceId,
+          equipmentIds: [eqId],
+          unit: "ACRE",
+          quantity: "2",
+          pricingMode: "DEFAULT_RATE",
+        },
+      ],
     },
   });
   expect(draft.status).toBe(201);
   expect(draft.data.invoiceId).toBeNull();
 
-  const completedDraft = await api<{ id: string; state: string; invoiceId: string }>(
-    `/jobs/${draft.data.id}/complete`,
-    { method: "POST", cookie },
-  );
+  const completedDraft = await api<{
+    id: string;
+    state: string;
+    invoiceId: string;
+  }>(`/jobs/${draft.data.id}/complete`, { method: "POST", cookie });
   expect(completedDraft.status).toBe(200);
   expect(completedDraft.data.state).toBe("BILLED");
   expect(completedDraft.data.invoiceId).toBeTruthy();
 
-  const corrected = await api<{ totalPaise: number }>(`/jobs/${draft.data.id}`, {
-    method: "PATCH",
-    cookie,
-    body: {
-      reason: "Measured 2.5 acres",
-      lines: [{ serviceId, equipmentIds: [eqId], unit: "ACRE", quantity: "2.5", pricingMode: "DEFAULT_RATE" }],
+  const corrected = await api<{ totalPaise: number }>(
+    `/jobs/${draft.data.id}`,
+    {
+      method: "PATCH",
+      cookie,
+      body: {
+        reason: "Measured 2.5 acres",
+        lines: [
+          {
+            serviceId,
+            equipmentIds: [eqId],
+            unit: "ACRE",
+            quantity: "2.5",
+            pricingMode: "DEFAULT_RATE",
+          },
+        ],
+      },
     },
-  });
+  );
   expect(corrected.status).toBe(200);
   expect(corrected.data.totalPaise).toBe(375000);
 
-  const cancelled = await api<{ state: string }>(`/jobs/${draft.data.id}/cancel`, {
-    method: "POST",
-    cookie,
-    body: { reason: "Duplicate booking cancelled" },
-  });
+  const cancelled = await api<{ state: string }>(
+    `/jobs/${draft.data.id}/cancel`,
+    {
+      method: "POST",
+      cookie,
+      body: { reason: "Duplicate booking cancelled" },
+    },
+  );
   expect(cancelled.status).toBe(200);
   expect(cancelled.data.state).toBe("CANCELLED");
-  const voidedInv = await api<{ status: string }>(`/invoices/${completedDraft.data.invoiceId}`, {
-    cookie,
-  });
+  const voidedInv = await api<{ status: string }>(
+    `/invoices/${completedDraft.data.invoiceId}`,
+    {
+      cookie,
+    },
+  );
   expect(voidedInv.data.status).toBe("VOID");
 
   // Legacy unbilled work safe migration: insert a legacy COMPLETED unbilled job, preview, backup, apply idempotently
@@ -695,7 +962,9 @@ it("supports farmer account multi-invoice allocation, adjustments, Khata PDF, co
       backupDir,
     });
     expect(applyRes.migratedCount).toBe(1);
-    expect(applyRes.backupPath && fileExistsSync(applyRes.backupPath)).toBe(true);
+    expect(applyRes.backupPath && fileExistsSync(applyRes.backupPath)).toBe(
+      true,
+    );
 
     const updatedLegacy = await JobModel.findById(legacyJob._id).lean();
     expect(updatedLegacy?.state).toBe("BILLED");
@@ -735,7 +1004,11 @@ it("implements work-specific & service-level payment collection across all 6 wor
   const sitaRes = await api<{ id: string }>("/farmers", {
     method: "POST",
     cookie,
-    body: { name: "Sita MultiService", village: "Gajwel", mobile: "9888822222" },
+    body: {
+      name: "Sita MultiService",
+      village: "Gajwel",
+      mobile: "9888822222",
+    },
   });
   expect(raviRes.status).toBe(201);
   expect(sitaRes.status).toBe(201);
@@ -747,28 +1020,48 @@ it("implements work-specific & service-level payment collection across all 6 wor
     await api<{ id: string }>("/equipment", {
       method: "POST",
       cookie,
-      body: { name: "Mahindra 575 Tractor", kind: "TRACTOR", active: true, status: "ACTIVE" },
+      body: {
+        name: "Mahindra 575 Tractor",
+        kind: "TRACTOR",
+        active: true,
+        status: "ACTIVE",
+      },
     })
   ).data;
   const ploughEq = (
     await api<{ id: string }>("/equipment", {
       method: "POST",
       cookie,
-      body: { name: "MB Plough", kind: "PLOUGH", active: true, status: "ACTIVE" },
+      body: {
+        name: "MB Plough",
+        kind: "PLOUGH",
+        active: true,
+        status: "ACTIVE",
+      },
     })
   ).data;
   const rotEq = (
     await api<{ id: string }>("/equipment", {
       method: "POST",
       cookie,
-      body: { name: "Shaktiman Rotavator", kind: "ROTAVATOR", active: true, status: "ACTIVE" },
+      body: {
+        name: "Shaktiman Rotavator",
+        kind: "ROTAVATOR",
+        active: true,
+        status: "ACTIVE",
+      },
     })
   ).data;
   const cultEq = (
     await api<{ id: string }>("/equipment", {
       method: "POST",
       cookie,
-      body: { name: "Spring Cultivator", kind: "CULTIVATOR", active: true, status: "ACTIVE" },
+      body: {
+        name: "Spring Cultivator",
+        kind: "CULTIVATOR",
+        active: true,
+        status: "ACTIVE",
+      },
     })
   ).data;
 
@@ -886,7 +1179,12 @@ it("implements work-specific & service-level payment collection across all 6 wor
     paidPaise: number;
     duePaise: number;
     status: string;
-    previousPayments: Array<{ receiptId: string; amountPaise: number; balanceAfterPaise: number; status: string }>;
+    previousPayments: Array<{
+      receiptId: string;
+      amountPaise: number;
+      balanceAfterPaise: number;
+      status: string;
+    }>;
   };
   type DueRow = {
     invoiceId: string;
@@ -898,11 +1196,18 @@ it("implements work-specific & service-level payment collection across all 6 wor
   };
 
   let raviDues = (
-    await api<{ items: DueRow[] }>(`/payments/dues?farmerId=${raviId}&page=1&pageSize=20`, { cookie })
+    await api<{ items: DueRow[] }>(
+      `/payments/dues?farmerId=${raviId}&page=1&pageSize=20`,
+      { cookie },
+    )
   ).data.items;
   const rotDueBefore = raviDues.find((d) => d.invoiceId === jobRot.invoiceId)!;
-  const cultDueBefore = raviDues.find((d) => d.invoiceId === jobCult.invoiceId)!;
-  const ploughDueBefore = raviDues.find((d) => d.invoiceId === jobPlough.invoiceId)!;
+  const cultDueBefore = raviDues.find(
+    (d) => d.invoiceId === jobCult.invoiceId,
+  )!;
+  const ploughDueBefore = raviDues.find(
+    (d) => d.invoiceId === jobPlough.invoiceId,
+  )!;
   const rotLineId = rotDueBefore.lines![0].lineId;
   const ploughLineId = ploughDueBefore.lines![0].lineId;
   const cultLineId = cultDueBefore.lines![0].lineId;
@@ -924,23 +1229,22 @@ it("implements work-specific & service-level payment collection across all 6 wor
   expect(initCultPay.status).toBe(201);
 
   // Scenario 1: Partial payment ₹3,000 against Rotavator ₹4,500
-  const rotPartPay = await api<{ invoice: { status: string; paidPaise: number; duePaise: number } }>(
-    "/payments/receipts",
-    {
-      method: "POST",
-      cookie,
-      key: "wp-rot-part-1",
-      body: {
-        invoiceId: jobRot.invoiceId,
-        lineId: rotLineId,
-        jobId: jobRot.id,
-        amountPaise: 300000,
-        method: "UPI",
-        paymentDate: today,
-        reference: "UPI-ROT-3000",
-      },
+  const rotPartPay = await api<{
+    invoice: { status: string; paidPaise: number; duePaise: number };
+  }>("/payments/receipts", {
+    method: "POST",
+    cookie,
+    key: "wp-rot-part-1",
+    body: {
+      invoiceId: jobRot.invoiceId,
+      lineId: rotLineId,
+      jobId: jobRot.id,
+      amountPaise: 300000,
+      method: "UPI",
+      paymentDate: today,
+      reference: "UPI-ROT-3000",
     },
-  );
+  });
   expect(rotPartPay.status).toBe(201);
   expect(rotPartPay.data.invoice.status).toBe("PARTIAL");
   expect(rotPartPay.data.invoice.paidPaise).toBe(300000);
@@ -948,13 +1252,22 @@ it("implements work-specific & service-level payment collection across all 6 wor
 
   // Check Farmer Statement per-work payments and other untouched works
   type FarmerStmt = {
-    kpis: { totalAmountPaise: number; totalPaidPaise: number; pendingAmountPaise: number };
+    kpis: {
+      totalAmountPaise: number;
+      totalPaidPaise: number;
+      pendingAmountPaise: number;
+    };
     works: Array<{
       jobId: string;
       paidPaise: number;
       duePaise: number;
       status: string;
-      payments?: Array<{ amountPaise: number; balanceAfterPaise: number; reference?: string; status: string }>;
+      payments?: Array<{
+        amountPaise: number;
+        balanceAfterPaise: number;
+        reference?: string;
+        status: string;
+      }>;
     }>;
   };
   const raviStmt = (
@@ -971,32 +1284,38 @@ it("implements work-specific & service-level payment collection across all 6 wor
   expect(rotWorkStmt.duePaise).toBe(150000);
   expect(rotWorkStmt.payments?.[0].balanceAfterPaise).toBe(150000);
   expect(rotWorkStmt.payments?.[0].reference).toBe("UPI-ROT-3000");
-  expect(raviStmt.works.find((w) => w.jobId === jobPlough.id)?.duePaise).toBe(600000);
-  expect(raviStmt.works.find((w) => w.jobId === jobCult.id)?.duePaise).toBe(200000);
+  expect(raviStmt.works.find((w) => w.jobId === jobPlough.id)?.duePaise).toBe(
+    600000,
+  );
+  expect(raviStmt.works.find((w) => w.jobId === jobCult.id)?.duePaise).toBe(
+    200000,
+  );
 
   // Scenario 2 & 6: Pay remaining ₹1,500 on Rotavator -> Rotavator PAID (0 due)
-  const rotFullPay = await api<{ invoice: { status: string; duePaise: number } }>(
-    "/payments/receipts",
-    {
-      method: "POST",
-      cookie,
-      key: "wp-rot-full-2",
-      body: {
-        invoiceId: jobRot.invoiceId,
-        lineId: rotLineId,
-        jobId: jobRot.id,
-        amountPaise: 150000,
-        method: "CASH",
-        paymentDate: today,
-      },
+  const rotFullPay = await api<{
+    invoice: { status: string; duePaise: number };
+  }>("/payments/receipts", {
+    method: "POST",
+    cookie,
+    key: "wp-rot-full-2",
+    body: {
+      invoiceId: jobRot.invoiceId,
+      lineId: rotLineId,
+      jobId: jobRot.id,
+      amountPaise: 150000,
+      method: "CASH",
+      paymentDate: today,
     },
-  );
+  });
   expect(rotFullPay.status).toBe(201);
   expect(rotFullPay.data.invoice.status).toBe("PAID");
   expect(rotFullPay.data.invoice.duePaise).toBe(0);
 
   raviDues = (
-    await api<{ items: DueRow[] }>(`/payments/dues?farmerId=${raviId}&status=UNPAID&page=1&pageSize=20`, { cookie })
+    await api<{ items: DueRow[] }>(
+      `/payments/dues?farmerId=${raviId}&status=UNPAID&page=1&pageSize=20`,
+      { cookie },
+    )
   ).data.items;
   expect(raviDues.some((d) => d.invoiceId === jobRot.invoiceId)).toBe(false);
 
@@ -1062,13 +1381,21 @@ it("implements work-specific & service-level payment collection across all 6 wor
   ).data;
 
   const multiInvRes = (
-    await api<{ id: string; lines: Array<{ lineId: string; serviceName: string; amountPaise: number }> }>(
-      `/invoices/${multiJob.invoiceId}`,
-      { cookie },
-    )
+    await api<{
+      id: string;
+      lines: Array<{
+        lineId: string;
+        serviceName: string;
+        amountPaise: number;
+      }>;
+    }>(`/invoices/${multiJob.invoiceId}`, { cookie })
   ).data;
-  const multiRotLine = multiInvRes.lines.find((l) => l.serviceName === "Rotavator")!;
-  const multiPloughLine = multiInvRes.lines.find((l) => l.serviceName === "Ploughing")!;
+  const multiRotLine = multiInvRes.lines.find(
+    (l) => l.serviceName === "Rotavator",
+  )!;
+  const multiPloughLine = multiInvRes.lines.find(
+    (l) => l.serviceName === "Ploughing",
+  )!;
 
   // Pay ONLY Rotavator ₹4,500
   const payMultiRot = await api<{
@@ -1096,13 +1423,53 @@ it("implements work-specific & service-level payment collection across all 6 wor
   const multiInvAfter = (
     await api<{
       status: string;
-      lines: Array<{ lineId: string; paidPaise?: number; duePaise?: number; status?: string }>;
+      lines: Array<{
+        lineId: string;
+        paidPaise?: number;
+        duePaise?: number;
+        status?: string;
+      }>;
     }>(`/invoices/${multiJob.invoiceId}`, { cookie })
   ).data;
-  expect(multiInvAfter.lines.find((l) => l.lineId === multiRotLine.lineId)?.status).toBe("PAID");
-  expect(multiInvAfter.lines.find((l) => l.lineId === multiRotLine.lineId)?.duePaise).toBe(0);
-  expect(multiInvAfter.lines.find((l) => l.lineId === multiPloughLine.lineId)?.status).toBe("UNPAID");
-  expect(multiInvAfter.lines.find((l) => l.lineId === multiPloughLine.lineId)?.duePaise).toBe(360000);
+  expect(
+    multiInvAfter.lines.find((l) => l.lineId === multiRotLine.lineId)?.status,
+  ).toBe("PAID");
+  expect(
+    multiInvAfter.lines.find((l) => l.lineId === multiRotLine.lineId)?.duePaise,
+  ).toBe(0);
+  expect(
+    multiInvAfter.lines.find((l) => l.lineId === multiPloughLine.lineId)
+      ?.status,
+  ).toBe("UNPAID");
+  expect(
+    multiInvAfter.lines.find((l) => l.lineId === multiPloughLine.lineId)
+      ?.duePaise,
+  ).toBe(360000);
+
+  const workwiseStatement = (
+    await api<{
+      works: Array<{
+        jobId: string;
+        linesSummary: Array<{
+          lineId: string;
+          paidPaise: number;
+          payments: Array<{ receiptId: string; amountPaise: number }>;
+        }>;
+      }>;
+    }>(`/farmers/${sitaId}/statement`, { cookie })
+  ).data;
+  const workwiseLines = workwiseStatement.works.find(
+    (work) => work.jobId === multiJob.id,
+  )!.linesSummary;
+  expect(
+    workwiseLines.find((line) => line.lineId === multiRotLine.lineId)?.payments,
+  ).toMatchObject([
+    { receiptId: payMultiRot.data.receipt.id, amountPaise: 450000 },
+  ]);
+  expect(
+    workwiseLines.find((line) => line.lineId === multiPloughLine.lineId)
+      ?.payments,
+  ).toEqual([]);
 
   // Reverse the multi-service Rotavator payment -> restores ₹8,100 UNPAID
   const revMulti = await api<{ invoice: { status: string; duePaise: number } }>(
@@ -1112,6 +1479,19 @@ it("implements work-specific & service-level payment collection across all 6 wor
   expect(revMulti.status).toBe(200);
   expect(revMulti.data.invoice.status).toBe("UNPAID");
   expect(revMulti.data.invoice.duePaise).toBe(810000);
+  const reversedStatement = (
+    await api<typeof workwiseStatement>(`/farmers/${sitaId}/statement`, {
+      cookie,
+    })
+  ).data;
+  const reversedRot = reversedStatement.works
+    .find((work) => work.jobId === multiJob.id)!
+    .linesSummary.find((line) => line.lineId === multiRotLine.lineId)!;
+  expect(reversedRot.paidPaise).toBe(0);
+  expect(reversedRot.payments[0]).toMatchObject({
+    receiptId: payMultiRot.data.receipt.id,
+    amountPaise: 450000,
+  });
 
   // Full Mongo ledger & module reconciliation
   expect(await reconcileBusiness(businessId)).toEqual([]);
@@ -1178,7 +1558,11 @@ it("persists dynamic Acres, Hours, and overnight work in MongoDB, updates auto-b
   ).data;
 
   // 1. Acres: 3.50 × ₹1,500 = ₹5,250
-  const acreJob = await api<{ id: string; totalPaise: number; invoiceId: string }>("/jobs", {
+  const acreJob = await api<{
+    id: string;
+    totalPaise: number;
+    invoiceId: string;
+  }>("/jobs", {
     method: "POST",
     cookie,
     key: "hm-acre-1",
@@ -1206,7 +1590,11 @@ it("persists dynamic Acres, Hours, and overnight work in MongoDB, updates auto-b
     id: string;
     totalPaise: number;
     invoiceId: string;
-    lines: Array<{ quantity: string; operatingHours?: string; totalMinutes?: number }>;
+    lines: Array<{
+      quantity: string;
+      operatingHours?: string;
+      totalMinutes?: number;
+    }>;
   }>("/jobs", {
     method: "POST",
     cookie,
@@ -1294,7 +1682,12 @@ it("persists dynamic Acres, Hours, and overnight work in MongoDB, updates auto-b
   // Invoice & Farmer Statement store time fields cleanly
   const nightInv = (
     await api<{
-      lines: Array<{ startTime?: string; endTime?: string; endsNextDay?: boolean; totalMinutes?: number }>;
+      lines: Array<{
+        startTime?: string;
+        endTime?: string;
+        endsNextDay?: boolean;
+        totalMinutes?: number;
+      }>;
     }>(`/invoices/${nightJob.data.invoiceId}`, { cookie })
   ).data;
   expect(nightInv.lines[0].startTime).toBe("22:00");
@@ -1316,6 +1709,116 @@ it("persists dynamic Acres, Hours, and overnight work in MongoDB, updates auto-b
   expect(eqAnalytics.businessOperatingHours).toBe(7.5);
   expect(eqAnalytics.byId[tractor.id].operatingHours).toBe(7.5);
   expect(eqAnalytics.byId[rotavator.id].operatingHours).toBe(7.5);
+
+  const trolley = (
+    await api<{ id: string }>("/equipment", {
+      method: "POST",
+      cookie,
+      body: {
+        name: "Transport Trolley",
+        kind: "TROLLEY",
+        active: true,
+        status: "ACTIVE",
+      },
+    })
+  ).data;
+  const tripService = (
+    await api<{ id: string }>("/services", {
+      method: "POST",
+      cookie,
+      body: {
+        name: "Trolley Transportation",
+        unit: "TRIP",
+        defaultRatePaise: 200000,
+        equipmentIds: [tractor.id, trolley.id],
+        active: true,
+      },
+    })
+  ).data;
+  const tripJob = await api<{ id: string; totalPaise: number }>("/jobs", {
+    method: "POST",
+    cookie,
+    key: "hm-trip-4",
+    body: {
+      farmerId: farmer.id,
+      workDate: today,
+      village: "Gajwel",
+      state: "COMPLETED",
+      lines: [
+        {
+          serviceId: tripService.id,
+          equipmentIds: [tractor.id, trolley.id],
+          unit: "TRIP",
+          quantity: "3",
+          pricingMode: "DEFAULT_RATE",
+        },
+      ],
+    },
+  });
+  expect(tripJob.status).toBe(201);
+  expect(tripJob.data.totalPaise).toBe(600000);
+
+  const statement = await api<import("@kisan/contracts").FarmerStatement>(
+    `/farmers/${farmer.id}/statement`,
+    { cookie },
+  );
+  expect(statement.status).toBe(200);
+  const records = farmerWorkRecords(statement.data);
+  const acre = records.find((record) => record.jobId === acreJob.data.id)!;
+  const hourly = records.find(
+    (record) => record.jobId === dayHoursJob.data.id,
+  )!;
+  const overnight = records.find(
+    (record) => record.jobId === nightJob.data.id,
+  )!;
+  const trip = records.find((record) => record.jobId === tripJob.data.id)!;
+  expect(farmerWorkBillingDisplay(acre)).toMatchObject({
+    quantityValue: "3.50 Acres",
+    rateLabel: "Rate per Acre",
+  });
+  expect(acre.ratePaise).toBe(150000);
+  expect(farmerWorkBillingDisplay(hourly)).toMatchObject({
+    quantityValue: "3 Hours 30 Minutes",
+    rateLabel: "Rate per Hour",
+  });
+  expect(hourly).toMatchObject({
+    totalMinutes: 210,
+    startTime: "09:00",
+    endTime: "12:30",
+    ratePaise: 80000,
+    totalPaise: 280000,
+  });
+  expect(overnight.endDate).not.toBe(today);
+  expect(farmerWorkBillingDisplay(trip)).toMatchObject({
+    quantityValue: "3",
+    rateLabel: "Rate per Trip",
+  });
+  expect(trip).toMatchObject({ ratePaise: 200000, totalPaise: 600000 });
+
+  const pdfResponse = await fetch(
+    `${base}/farmers/${farmer.id}/statement/pdf`,
+    { headers: { Cookie: cookie } },
+  );
+  expect(pdfResponse.status).toBe(200);
+  const pdfDoc = await getDocument({
+    data: new Uint8Array(await pdfResponse.arrayBuffer()),
+    useSystemFonts: true,
+  }).promise;
+  const pdfPages: string[] = [];
+  for (let page = 1; page <= pdfDoc.numPages; page++) {
+    const content = await (await pdfDoc.getPage(page)).getTextContent();
+    pdfPages.push(
+      content.items.map((item) => ("str" in item ? item.str : "")).join(" "),
+    );
+  }
+  const pdfText = pdfPages.join(" ").replace(/\s+/g, " ");
+  expect(pdfText).toContain("Total Acres: 3.50 Acres");
+  expect(pdfText).toContain("Total Hours: 3 Hours 30 Minutes");
+  expect(pdfText).toContain("Rate per Hour: INR 800.00");
+  expect(pdfText).toContain("Total Trips: 3");
+  expect(pdfText).toContain("Rate per Trip: INR 2000.00");
+  expect(pdfText).toContain("Start time: 09:00 AM");
+  expect(pdfText).toContain("End time: 12:30 PM");
 
   expect(await reconcileBusiness(businessId)).toEqual([]);
   const modCheck = await reconcileBusinessModules(businessId, {

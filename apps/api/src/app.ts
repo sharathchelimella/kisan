@@ -1,4 +1,6 @@
 import { createJobReadRouter } from "./routes/job-read.routes";
+import { createExpenseRouter } from "./routes/expense.routes";
+import { mongoExpenses, type ExpenseRepository } from "./services/expense.repository";
 import { createInvoiceRouter } from "./routes/invoice.routes";
 import { createPaymentRouter } from "./routes/payment.routes";
 import { createDashboardRouter } from "./routes/dashboard.routes";
@@ -53,6 +55,7 @@ export function createApp(
     dashboard?: DashboardReadRepository;
     reports?: ReportReadRepository;
     settings?: SettingsRepository;
+    expenses?: ExpenseRepository;
     secureCookies?: boolean;
   } = {},
 ) {
@@ -111,6 +114,7 @@ export function createApp(
     API_PREFIX + "/settings",
     createSettingsRouter(options.auth, options.settings ?? mongoSettings),
   );
+  app.use(API_PREFIX + "/expenses", createExpenseRouter(options.auth, options.expenses ?? mongoExpenses));
 
   app.use(notFound);
   app.use(handleError);

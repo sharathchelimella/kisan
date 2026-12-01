@@ -1,9 +1,11 @@
 import { type AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import ExcelJS from "exceljs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { issueRegistrationCode } from "../services/auth.crypto";
 import { createAuthService } from "../services/auth.service";
@@ -289,6 +291,30 @@ it("reconciles real tenant-scoped work, invoice, receipts and reports", async ()
       outstandingPaise: 0,
     },
   });
+  const exportQuery = `from=${workDate}&to=${today}&asOf=${today}&groupBy=month&category=fleet`;
+  const [csvExport, pdfExport, excelExport] = await Promise.all([
+    api(`/reports/export.csv?${exportQuery}`, { cookie: a }),
+    api(`/reports/export.pdf?${exportQuery}`, { cookie: a }),
+    api(`/reports/export.xlsx?${exportQuery}`, { cookie: a }),
+  ]);
+  expect([csvExport.status, pdfExport.status, excelExport.status]).toEqual([
+    200, 200, 200,
+  ]);
+  expect(await csvExport.response.text()).toContain(
+    "Associated work value (INR)",
+  );
+  const pdfBytes = new Uint8Array(await pdfExport.response.arrayBuffer());
+  expect(Buffer.from(pdfBytes.subarray(0, 4)).toString()).toBe("%PDF");
+  if (process.env.KISAN_REPORT_PDF_OUTPUT)
+    await writeFile(process.env.KISAN_REPORT_PDF_OUTPUT, pdfBytes);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(
+    Buffer.from(
+      await excelExport.response.arrayBuffer(),
+    ) as unknown as Parameters<typeof workbook.xlsx.load>[0],
+  );
+  expect(workbook.worksheets[0].name).toBe("Fleet Analysis");
+  expect(workbook.worksheets[0].getCell("A1").value).toBeTruthy();
   expect(
     (
       await api(

@@ -23,5 +23,7 @@ export function createReportRouter(
   const controller = createReportController(repository);
   router.get("/", controller.get);
   router.get("/export.csv", controller.csv);
+  router.get("/export.pdf", controller.pdf);
+  router.get("/export.xlsx", controller.xlsx);
   return router;
 }

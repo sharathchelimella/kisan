@@ -1,22 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { CircleCheck, Ellipsis, Plus, Search, Tractor, X } from "lucide-react";
 import {
-  Activity,
-  CalendarDays,
-  CircleCheck,
-  ClipboardList,
-  Ellipsis,
-  Plus,
-  Search,
-  Tractor,
-  Wrench,
-} from "lucide-react";
-import {
-  calculateFleetUtilization,
   type Equipment,
   type EquipmentInput,
   type EquipmentWork,
 } from "@kisan/contracts";
+import { farmerWorkBillingDisplay } from "@kisan/domain";
 import { catalogClient } from "../../services/catalog";
 import { subscribeDataSync } from "../../services/sync";
 import { authClient } from "../../services/auth";
@@ -143,6 +133,8 @@ function bounds(
     return [first, new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10)];
   }
   if (period === "year") return [String(y) + "-01-01", today];
+  if (period === "lastYear")
+    return [String(y - 1) + "-01-01", String(y - 1) + "-12-31"];
   if (period === "custom") return [from || undefined, to || undefined];
   return [undefined, undefined];
 }
@@ -278,7 +270,12 @@ function EquipmentWizard({
                 className={form.kind === entry.kind ? "chosen" : ""}
                 onClick={() => update({ kind: entry.kind })}
               >
-                <img src={imageFor(entry.kind)} alt="" width={180} height={90} />
+                <img
+                  src={imageFor(entry.kind)}
+                  alt=""
+                  width={180}
+                  height={90}
+                />
                 <strong>{entry.label}</strong>
                 <small>Representative image</small>
               </button>
@@ -501,7 +498,12 @@ function EquipmentWizard({
         )}
         {step === 5 && (
           <div className="machine-preview">
-            <img src={form.photoDataUrl || imageFor(form.kind)} alt="" width={260} height={173} />
+            <img
+              src={form.photoDataUrl || imageFor(form.kind)}
+              alt=""
+              width={260}
+              height={173}
+            />
             <div>
               <h3>{form.name}</h3>
               <p>
@@ -543,7 +545,6 @@ function EquipmentWizard({
 function EquipmentDetails({
   item,
   work,
-  allWork,
   all,
   period,
   setPeriod,
@@ -552,16 +553,14 @@ function EquipmentDetails({
   to,
   setTo,
   select,
-  timeZone,
-  edit,
-  toggleArchive,
   periodFrom,
   periodTo,
   saveAvailability,
+  mobileOpen,
+  closeMobile,
 }: {
   item: Equipment;
   work: EquipmentWork;
-  allWork: EquipmentWork;
   all: Equipment[];
   period: string;
   setPeriod: (value: string) => void;
@@ -570,32 +569,90 @@ function EquipmentDetails({
   to: string;
   setTo: (value: string) => void;
   select: (id: string) => void;
-  timeZone: string;
-  edit: () => void;
-  toggleArchive: () => void;
   periodFrom?: string;
   periodTo?: string;
   saveAvailability: (hours: number) => Promise<void>;
+  mobileOpen: boolean;
+  closeMobile: () => void;
 }) {
   const [mode, setMode] = useState("workPaise");
-  const [months, setMonths] = useState(6);
+  const [detailTab, setDetailTab] = useState<
+    "overview" | "partners" | "history"
+  >("overview");
+  const [historyPage, setHistoryPage] = useState(1);
+  const [configureHours, setConfigureHours] = useState(false);
   const [availableInput, setAvailableInput] = useState("");
   const [availabilityError, setAvailabilityError] = useState("");
-  const series = work.trend.slice(-months);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const detailPanel = useRef<HTMLElement>(null);
+  const closeMobileRef = useRef(closeMobile);
+  closeMobileRef.current = closeMobile;
+  useEffect(() => {
+    if (!mobileOpen) return;
+    closeButton.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMobileRef.current();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+  const series = work.trend;
+  const isTractor = item.kind === "TRACTOR";
+  const partners = work.partners.filter((entry) =>
+    isTractor
+      ? all.find((asset) => asset.id === entry.equipmentId)?.kind !== "TRACTOR"
+      : all.find((asset) => asset.id === entry.equipmentId)?.kind === "TRACTOR",
+  );
+  const pageCount = Math.max(1, Math.ceil(work.history.length / 8));
+  const safePage = Math.min(historyPage, pageCount);
+  const history = work.history.slice((safePage - 1) * 8, safePage * 8);
+  const chartMetrics = [
+    ["workPaise", "Work value"],
+    ["jobs", "Jobs"],
+    ["hours", "Operating hours"],
+    ...(work.serviceAcres > 0 ? [["acres", "Acres"]] : []),
+    ...(work.trips > 0 ? [["trips", "Trips"]] : []),
+  ];
+  const chartMode = chartMetrics.some(([key]) => key === mode)
+    ? mode
+    : "workPaise";
   const maximum = Math.max(
     1,
-    ...series.map((entry) => Number(entry[mode as keyof typeof entry])),
+    ...series.map((entry) => Number(entry[chartMode as keyof typeof entry])),
   );
-  const isTractor = item.kind === "TRACTOR";
-  const today = dateInZone(timeZone);
-  const monthValue = allWork.trend
-    .filter((entry) => entry.month === today.slice(0, 7))
-    .reduce((sum, entry) => sum + entry.workPaise, 0);
-  const yearValue = allWork.trend
-    .filter((entry) => entry.month.startsWith(today.slice(0, 4)))
-    .reduce((sum, entry) => sum + entry.workPaise, 0);
   return (
-    <aside className="machine-detail">
+    <aside
+      ref={detailPanel}
+      className={"machine-detail" + (mobileOpen ? " mobile-open" : "")}
+      role={mobileOpen ? "dialog" : undefined}
+      aria-modal={mobileOpen ? true : undefined}
+      aria-label={`${item.name} analytics`}
+      onKeyDown={(event) => {
+        if (!mobileOpen || event.key !== "Tab") return;
+        const controls = detailPanel.current?.querySelectorAll<HTMLElement>(
+          "button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled)",
+        );
+        if (!controls?.length) return;
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }}
+    >
+      <button
+        ref={closeButton}
+        type="button"
+        className="machine-mobile-close"
+        aria-label="Close equipment details"
+        onClick={closeMobile}
+      >
+        <X size={20} />
+      </button>
       <div className="machine-detail-head">
         <img
           src={item.photoDataUrl || imageFor(item.kind)}
@@ -608,54 +665,18 @@ function EquipmentDetails({
           }
         />
         <div>
-          <span className="machine-pill">{statusLabel(item)}</span>
           <h2>{item.name}</h2>
           <p>
-            {item.brand} {item.model} · {labelFor(item.kind)}
+            {[item.brand, item.model, labelFor(item.kind)]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
-          <small>ID: {item.id}</small>
-          <div className="machine-detail-actions">
-            <button type="button" onClick={edit}>
-              Edit
-            </button>
-            <button type="button" onClick={toggleArchive}>
-              {item.active ? "Archive" : "Restore"}
-            </button>
-          </div>
+          <span className="machine-pill">{statusLabel(item)}</span>
         </div>
       </div>
       {!item.photoDataUrl && (
-        <small className="machine-image-note">
-          Representative category image · upload your actual machine photo in
-          Edit
-        </small>
+        <small className="machine-image-note">Representative image</small>
       )}
-      <div className="machine-specs">
-        {[
-          ["Registration", item.serialOrRegistration],
-          ["Serial", item.serialNumber],
-          ["Horsepower", item.horsepower ? item.horsepower + " HP" : undefined],
-          ["Drive", item.driveType],
-          ["Size", item.implementSize],
-          ["Capacity", item.capacity],
-        ]
-          .filter((entry) => entry[1])
-          .map(([name, value]) => (
-            <span key={name}>
-              {name}: <strong>{value}</strong>
-            </span>
-          ))}
-      </div>
-      <div className="machine-info">
-        <Activity size={18} aria-hidden="true" />
-        <div>
-          <strong>Included in Dashboard Analytics</strong>
-          <p>
-            Completed work using this equipment updates its performance and your
-            business dashboard.
-          </p>
-        </div>
-      </div>
       <div className="machine-period">
         <label>
           Reporting period
@@ -669,6 +690,7 @@ function EquipmentDetails({
             <option value="month">This Month</option>
             <option value="lastMonth">Last Month</option>
             <option value="year">This Year</option>
+            <option value="lastYear">Last Year</option>
             <option value="custom">Custom Date Range</option>
           </select>
         </label>
@@ -689,230 +711,329 @@ function EquipmentDetails({
           </>
         )}
       </div>
-      <div className="machine-metrics">
-        <div>
-          <small>This Month · Associated Work</small>
-          <strong>{money(monthValue)}</strong>
-        </div>
-        <div>
-          <small>This Year · Associated Work</small>
-          <strong>{money(yearValue)}</strong>
-        </div>
-        <div>
-          <small>Completed Jobs · Selected Period</small>
-          <strong>{work.completedJobs}</strong>
-        </div>
-        <div>
-          <small title="Work value linked to this equipment. The same job can appear on its tractor and tool; do not add equipment values for business revenue.">
-            Associated Work Value · Selected Period ⓘ
-          </small>
-          <strong>{money(work.associatedWorkPaise)}</strong>
-        </div>
-        <div>
-          <small>Recorded Operating Hours</small>
-          <strong>{work.operatingHoursComplete ? num(work.operatingHours) : work.operatingHours > 0 ? num(work.operatingHours) + " recorded" : "Not recorded"}</strong>
-        </div>
-        {work.serviceAcres > 0 && (
-          <div>
-            <small>Service-acres</small>
-            <strong>{num(work.serviceAcres)}</strong>
-          </div>
-        )}
-        {work.trips > 0 && (
-          <div>
-            <small>Transport Trips</small>
-            <strong>{num(work.trips)}</strong>
-          </div>
-        )}
-        <div>
-          <small>Utilization</small>
-          <strong>
-            {work.utilizationPct === undefined
-              ? "Not enough data"
-              : num(work.utilizationPct) + "%"}
-          </strong>
-        </div>
+      <div
+        className="machine-detail-tabs"
+        role="tablist"
+        aria-label="Equipment analytics sections"
+      >
+        {(["overview", "partners", "history"] as const).map((tab) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={detailTab === tab}
+            onClick={() => setDetailTab(tab)}
+          >
+            {tab === "overview"
+              ? "Overview"
+              : tab === "partners"
+                ? isTractor
+                  ? "Attached Tools"
+                  : "Associated Tractors"
+                : "Work History"}
+          </button>
+        ))}
       </div>
-      {work.utilizationPct !== undefined && (
-        <div className="machine-utilization-track">
-          <span style={{ width: Math.min(100, work.utilizationPct) + "%" }} />
-        </div>
-      )}
-      <p className="machine-note">
-        Utilization uses recorded operating hours divided by owner entered
-        available hours for this exact period. Missing job hours keep it
-        unavailable.
-      </p>
-      {periodFrom && periodTo && (
-        <form
-          className="machine-availability"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const hours = Number(availableInput);
-            if (!Number.isFinite(hours) || hours < 0 || availableInput === "") {
-              setAvailabilityError("Enter valid available hours.");
-              return;
-            }
-            void saveAvailability(hours).then(
-              () => {
-                setAvailabilityError("");
-                setAvailableInput("");
-              },
-              () => setAvailabilityError("Could not save available hours."),
-            );
-          }}
-        >
-          <label>
-            Available hours · {periodFrom} to {periodTo}
-            <input
-              type="number"
-              min="0"
-              step="0.1"
-              value={availableInput}
-              onChange={(event) => setAvailableInput(event.target.value)}
-              placeholder={
-                work.availableHours === undefined
-                  ? "Enter actual available hours"
-                  : String(work.availableHours)
-              }
-            />
-          </label>
-          <button type="submit">Save hours</button>
-          {availabilityError && <span role="alert">{availabilityError}</span>}
-        </form>
-      )}
-      {(item.lastServiceDate || item.nextMaintenanceDate) && (
-        <div className="machine-maintenance">
-          <CalendarDays size={18} aria-hidden="true" />
-          <span>Last service: {item.lastServiceDate || "—"}</span>
-          <span>Next maintenance: {item.nextMaintenanceDate || "—"}</span>
-        </div>
-      )}
-      <div className="machine-section-title">
-        <h3>Equipment Usage Trend</h3>
-        <select
-          aria-label="Chart metric"
-          value={mode}
-          onChange={(event) => setMode(event.target.value)}
-        >
-          <option value="workPaise">Work value</option>
-          <option value="hours">Hours</option>
-          <option value="jobs">Jobs</option>
-          <option value="acres">Service-acres</option>
-          <option value="trips">Trips</option>
-        </select>
-        <select
-          aria-label="Chart range"
-          value={months}
-          onChange={(event) => setMonths(Number(event.target.value))}
-        >
-          <option value={6}>6 months</option>
-          <option value={12}>12 months</option>
-        </select>
-      </div>
-      {mode === "hours" && !work.operatingHoursComplete ? <p className="machine-empty-chart">Operating hours are incomplete for this period.</p> : series.length ? (
-        <div className="machine-chart">
-          {series.map((entry) => {
-            const value = Number(entry[mode as keyof typeof entry]);
-            return (
-              <div
-                key={entry.month}
-                title={
-                  entry.month +
-                  ": " +
-                  (mode === "workPaise" ? money(value) : num(value))
-                }
-              >
-                <span>{mode === "workPaise" ? money(value) : num(value)}</span>
-                <i
-                  style={{ height: Math.max(4, (100 * value) / maximum) + "%" }}
-                />
-                <small>{entry.month.slice(5)}</small>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <p className="machine-empty-chart">No completed work in this period.</p>
-      )}
-      <h3>
-        {isTractor
-          ? "Work Breakdown by Attached Tools"
-          : "Tractors Used With This Tool"}
-      </h3>
-      {work.partners.length ? (
-        <div className="machine-partners">
-          {work.partners
-            .filter((entry) =>
-              isTractor
-                ? all.find((item) => item.id === entry.equipmentId)?.kind !==
-                  "TRACTOR"
-                : all.find((item) => item.id === entry.equipmentId)?.kind ===
-                  "TRACTOR",
-            )
-            .map((entry) => {
-              const partner = all.find(
-                (candidate) => candidate.id === entry.equipmentId,
-              );
-              return (
-                partner && (
-                  <button
-                    type="button"
-                    key={partner.id}
-                    onClick={() => select(partner.id)}
-                  >
-                    <img
-                      src={partner.photoDataUrl || imageFor(partner.kind)}
-                      alt=""
-                      width={48}
-                      height={38}
-                      loading="lazy"
-                    />
-                    <span>
-                      <strong>{partner.name}</strong>
-                      <small>
-                        {entry.jobs} jobs · {work.operatingHoursComplete ? num(entry.hours) + " hours" : "hours not fully recorded"} ·{" "}
-                        {entry.acres
-                          ? num(entry.acres) + " service-acres"
-                          : entry.trips
-                            ? num(entry.trips) + " trips"
-                            : "—"}
-                      </small>
-                    </span>
-                    <b>{money(entry.workPaise)}</b>
-                  </button>
-                )
-              );
-            })}
-        </div>
-      ) : (
-        <p className="machine-muted">
-          No linked completed work in this period.
-        </p>
-      )}
-      <div className="machine-section-title">
-        <h3>Work History</h3>
-        <span>{work.history.length} service lines</span>
-      </div>
-      <div className="machine-history">
-        {work.history.length ? (
-          work.history.slice(0, 20).map((entry, index) => (
-            <div key={entry.jobId + ":" + index}>
-              <time>{entry.date}</time>
-              <span>
-                {entry.service}
-                <small>
-                  {entry.quantity} {entry.unit.toLowerCase()} · Job{" "}
-                  {entry.jobId.slice(-8)}
-                </small>
-              </span>
-              <strong>{money(entry.workPaise)}</strong>
+      {detailTab === "overview" && (
+        <div role="tabpanel" className="machine-tab-panel">
+          <div className="machine-metrics">
+            <div>
+              <small>Associated Work Value</small>
+              <strong>{money(work.associatedWorkPaise)}</strong>
             </div>
-          ))
-        ) : (
-          <p>No completed work in this period.</p>
-        )}
-      </div>
+            <div>
+              <small>Completed Jobs</small>
+              <strong>{work.completedJobs}</strong>
+            </div>
+            <div>
+              <small>Actual Operating Hours</small>
+              <strong>
+                {num(work.operatingHours)}h
+                {!work.operatingHoursComplete && " recorded"}
+              </strong>
+            </div>
+            {work.serviceAcres > 0 && item.kind !== "TROLLEY" && (
+              <div>
+                <small>Service-Acres Worked</small>
+                <strong>{num(work.serviceAcres)}</strong>
+              </div>
+            )}
+            {work.trips > 0 && (
+              <div>
+                <small>Transport Trips</small>
+                <strong>{num(work.trips)}</strong>
+              </div>
+            )}
+            <div>
+              <small>Equipment Utilization</small>
+              <strong>
+                {work.utilizationPct === undefined
+                  ? "Unavailable"
+                  : num(work.utilizationPct) + "%"}
+              </strong>
+            </div>
+          </div>
+          {work.utilizationPct !== undefined && (
+            <div className="machine-utilization-track">
+              <span
+                style={{ width: Math.min(100, work.utilizationPct) + "%" }}
+              />
+            </div>
+          )}
+          {work.utilizationPct === undefined && (
+            <p className="machine-note">
+              Utilization needs complete job hours and available hours for this
+              period.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  if (!periodFrom || !periodTo) setPeriod("month");
+                  setConfigureHours(true);
+                }}
+              >
+                Configure Available Hours
+              </button>
+            </p>
+          )}
+          {work.utilizationPct !== undefined && (
+            <button
+              type="button"
+              className="machine-configure-link"
+              onClick={() => {
+                if (!periodFrom || !periodTo) setPeriod("month");
+                setConfigureHours((value) => !value);
+              }}
+            >
+              Configure Available Hours
+            </button>
+          )}
+          {configureHours && periodFrom && periodTo && (
+            <form
+              className="machine-availability"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const hours = Number(availableInput);
+                if (
+                  !Number.isFinite(hours) ||
+                  hours < 0 ||
+                  availableInput === ""
+                ) {
+                  setAvailabilityError("Enter valid available hours.");
+                  return;
+                }
+                void saveAvailability(hours).then(
+                  () => {
+                    setAvailabilityError("");
+                    setAvailableInput("");
+                  },
+                  () => setAvailabilityError("Could not save available hours."),
+                );
+              }}
+            >
+              <label>
+                Available hours · {periodFrom} to {periodTo}
+                <input
+                  type="number"
+                  min="0"
+                  step="0.1"
+                  value={availableInput}
+                  onChange={(event) => setAvailableInput(event.target.value)}
+                  placeholder={
+                    work.availableHours === undefined
+                      ? "Enter actual available hours"
+                      : String(work.availableHours)
+                  }
+                />
+              </label>
+              <button type="submit">Save hours</button>
+              {availabilityError && (
+                <span role="alert">{availabilityError}</span>
+              )}
+            </form>
+          )}
+          <div className="machine-section-title">
+            <h3>Equipment Usage Trend</h3>
+            <select
+              aria-label="Chart metric"
+              value={chartMode}
+              onChange={(event) => setMode(event.target.value)}
+            >
+              {chartMetrics.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          {chartMode === "hours" && !work.operatingHoursComplete ? (
+            <p className="machine-empty-chart">
+              Only recorded operating hours are shown.
+            </p>
+          ) : series.length ? (
+            <div className="machine-chart">
+              {series.map((entry) => {
+                const value = Number(entry[chartMode as keyof typeof entry]);
+                return (
+                  <div
+                    key={entry.month}
+                    title={
+                      entry.month +
+                      ": " +
+                      (chartMode === "workPaise" ? money(value) : num(value))
+                    }
+                  >
+                    <span>
+                      {chartMode === "workPaise" ? money(value) : num(value)}
+                    </span>
+                    <i
+                      style={{
+                        height: Math.max(4, (100 * value) / maximum) + "%",
+                      }}
+                    />
+                    <small>{entry.month.slice(5)}</small>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="machine-empty-chart">
+              No completed work in this period.
+            </p>
+          )}
+        </div>
+      )}
+      {detailTab === "partners" && (
+        <div role="tabpanel" className="machine-tab-panel">
+          {partners.length ? (
+            <div className="machine-partners">
+              {partners.map((entry) => {
+                const partner = all.find(
+                  (candidate) => candidate.id === entry.equipmentId,
+                );
+                return (
+                  partner && (
+                    <button
+                      type="button"
+                      key={partner.id}
+                      onClick={() => select(partner.id)}
+                    >
+                      <img
+                        src={partner.photoDataUrl || imageFor(partner.kind)}
+                        alt=""
+                        width={48}
+                        height={38}
+                        loading="lazy"
+                      />
+                      <span>
+                        <strong>{partner.name}</strong>
+                        <small>
+                          {entry.jobs} jobs · {num(entry.hours)} recorded hours
+                          ·{" "}
+                          {entry.acres
+                            ? num(entry.acres) + " service-acres"
+                            : entry.trips
+                              ? num(entry.trips) + " trips"
+                              : "—"}
+                        </small>
+                      </span>
+                      <b>{money(entry.workPaise)}</b>
+                    </button>
+                  )
+                );
+              })}
+            </div>
+          ) : (
+            <p className="machine-muted">
+              No linked completed work in this period.
+            </p>
+          )}
+        </div>
+      )}
+      {detailTab === "history" && (
+        <div role="tabpanel" className="machine-tab-panel">
+          <div className="machine-section-title">
+            <h3>Work History</h3>
+            <span>{work.history.length} service lines</span>
+          </div>
+          <div className="machine-history">
+            {work.history.length ? (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Work Date</th>
+                    <th>Farmer</th>
+                    <th>Tractor + Implement</th>
+                    <th>Work Type</th>
+                    <th>Quantity &amp; Rate</th>
+                    <th>Duration</th>
+                    <th>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((entry, index) => (
+                    <tr key={entry.jobId + ":" + index}>
+                      <td>
+                        <Link to={`/jobs/${encodeURIComponent(entry.jobId)}`}>
+                          {entry.date}
+                        </Link>
+                      </td>
+                      <td>{entry.farmerName ?? entry.farmerId}</td>
+                      <td>
+                        {entry.equipmentIds
+                          .map(
+                            (id) =>
+                              all.find((asset) => asset.id === id)?.name ?? id,
+                          )
+                          .join(" + ")}
+                      </td>
+                      <td>{entry.service}</td>
+                      <td>
+                        {farmerWorkBillingDisplay(entry).quantityValue} ·{" "}
+                        {entry.ratePaise === undefined
+                          ? "Agreed total"
+                          : farmerWorkBillingDisplay(entry).rateLabel +
+                            ": " +
+                            money(entry.ratePaise)}
+                      </td>
+                      <td>
+                        {entry.operatingHours === undefined
+                          ? "—"
+                          : num(entry.operatingHours) + "h"}
+                      </td>
+                      <td>
+                        <strong>{money(entry.workPaise)}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p>No completed work in this period.</p>
+            )}
+          </div>
+          {pageCount > 1 && (
+            <div className="machine-history-pagination">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setHistoryPage(safePage - 1)}
+              >
+                Previous
+              </button>
+              <span>
+                Page {safePage} of {pageCount}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= pageCount}
+                onClick={() => setHistoryPage(safePage + 1)}
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </aside>
   );
 }
@@ -925,22 +1046,22 @@ export function MachineryEquipment() {
     useState<Awaited<ReturnType<typeof catalogClient.analytics>>>();
   const [periodAnalytics, setPeriodAnalytics] =
     useState<Awaited<ReturnType<typeof catalogClient.analytics>>>();
-  const [monthlyAnalytics, setMonthlyAnalytics] =
-    useState<Awaited<ReturnType<typeof catalogClient.analytics>>>();
+  const [periodLoading, setPeriodLoading] = useState(false);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState(urlEquipmentId);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const [status, setStatus] = useState("all");
-  const [archived, setArchived] = useState(false);
   const [editor, setEditor] = useState<Equipment | "new">();
-  const [period, setPeriod] = useState("all");
+  const [period, setPeriod] = useState("month");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [timeZone, setTimeZone] = useState("Asia/Kolkata");
-  const [confirmArchiveItem, setConfirmArchiveItem] = useState<Equipment | null>(null);
+  const [confirmArchiveItem, setConfirmArchiveItem] =
+    useState<Equipment | null>(null);
   const [archiveBusy, setArchiveBusy] = useState(false);
   useEffect(() => {
     return subscribeDataSync(["equipment", "services", "jobs"], () =>
@@ -982,18 +1103,22 @@ export function MachineryEquipment() {
         if (urlEquipmentId) {
           const requested = result.find((entry) => entry.id === urlEquipmentId);
           if (requested && !requested.active) {
-            setArchived(true);
+            setStatus("archived");
           }
         }
         setSelected((value) => {
-          if (urlEquipmentId && result.some((entry) => entry.id === urlEquipmentId)) {
+          if (
+            urlEquipmentId &&
+            result.some((entry) => entry.id === urlEquipmentId)
+          ) {
             return urlEquipmentId;
           }
           if (result.some((entry) => entry.id === value)) {
             return value;
           }
           return (
-            result.find((entry) => entry.active && entry.kind === "TRACTOR")?.id ??
+            result.find((entry) => entry.active && entry.kind === "TRACTOR")
+              ?.id ??
             result.find((entry) => entry.active)?.id ??
             result[0]?.id ??
             ""
@@ -1012,34 +1137,28 @@ export function MachineryEquipment() {
     };
   }, [revision, urlEquipmentId]);
   const [start, end] = bounds(period, timeZone, from, to);
-  const [monthStart, monthEnd] = bounds("month", timeZone, "", "");
-  useEffect(() => {
-    let live = true;
-    void catalogClient
-      .analytics(monthStart, monthEnd)
-      .then((data) => {
-        if (live) setMonthlyAnalytics(data);
-      })
-      .catch(() => {
-        if (live) setMonthlyAnalytics(undefined);
-      });
-    return () => {
-      live = false;
-    };
-  }, [monthStart, monthEnd, revision]);
   useEffect(() => {
     if (period === "all") {
       setPeriodAnalytics(undefined);
+      setPeriodLoading(false);
       return;
     }
     let live = true;
+    setPeriodAnalytics(undefined);
+    setPeriodLoading(true);
     void catalogClient
       .analytics(start, end)
       .then((data) => {
-        if (live) setPeriodAnalytics(data);
+        if (live) {
+          setPeriodAnalytics(data);
+          setPeriodLoading(false);
+        }
       })
       .catch(() => {
-        if (live) setPeriodAnalytics(undefined);
+        if (live) {
+          setPeriodAnalytics(undefined);
+          setPeriodLoading(false);
+        }
       });
     return () => {
       live = false;
@@ -1049,9 +1168,11 @@ export function MachineryEquipment() {
     () =>
       items.filter(
         (item) =>
-          (archived ? !item.active : item.active) &&
+          (status === "archived" ? !item.active : item.active) &&
           (category === "all" || item.kind === category) &&
-          (status === "all" || statusLabel(item).toLowerCase() === status) &&
+          (status === "all" ||
+            status === "archived" ||
+            statusLabel(item).toLowerCase() === status) &&
           [
             item.name,
             item.brand,
@@ -1065,10 +1186,10 @@ export function MachineryEquipment() {
             value?.toLowerCase().includes(search.toLowerCase()),
           ),
       ),
-    [items, archived, category, status, search],
+    [items, category, status, search],
   );
-  const chosen = items.find((item) => item.id === selected);
-  const stats = periodAnalytics ?? analytics;
+  const chosen = visible.find((item) => item.id === selected) ?? visible[0];
+  const stats = period === "all" ? analytics : periodAnalytics;
   const work = chosen
     ? (stats?.byId[chosen.id] ?? emptyWork(chosen.id))
     : undefined;
@@ -1079,10 +1200,15 @@ export function MachineryEquipment() {
       item.status !== "MAINTENANCE",
   );
   const activeCount = activeItems.length;
-  const averageUtilization = calculateFleetUtilization(
-    items,
-    monthlyAnalytics?.byId ?? {},
-  ).utilizationPct;
+  const selectEquipment = (id: string) => {
+    const asset = items.find((item) => item.id === id);
+    if (!asset) return;
+    setSearch("");
+    setCategory("all");
+    setStatus(asset.active ? "all" : "archived");
+    setSelected(id);
+    setMobileOpen(window.matchMedia("(max-width: 700px)").matches);
+  };
   async function executeArchive(item: Equipment) {
     setArchiveBusy(true);
     try {
@@ -1109,56 +1235,22 @@ export function MachineryEquipment() {
         <div>
           <h1>Machinery &amp; Tools</h1>
           <p>
-            Manage your tractors and tools, track their work, and monitor
-            business performance.
+            Manage your equipment and review work associated with each asset.
           </p>
+          <div
+            className="machinery-summary"
+            aria-label="Equipment inventory summary"
+          >
+            <span>
+              Total Equipment <strong>{items.length}</strong>
+            </span>
+            <span>
+              Active Equipment <strong>{activeCount}</strong>
+            </span>
+          </div>
         </div>
         <div className="machinery-fields" aria-hidden="true">
           <Tractor size={62} />
-        </div>
-      </div>
-      <div className="machinery-kpis">
-        <div>
-          <span>
-            <Tractor aria-hidden="true" />
-          </span>
-          <p>
-            Total Equipment<strong>{items.length}</strong>
-            <small>Registered assets</small>
-          </p>
-        </div>
-        <div>
-          <span>
-            <Wrench aria-hidden="true" />
-          </span>
-          <p>
-            Active Equipment<strong>{activeCount}</strong>
-            <small>Ready or available</small>
-          </p>
-        </div>
-        <div>
-          <span>
-            <Activity aria-hidden="true" />
-          </span>
-          <p>
-            Average Utilization
-            <strong className="machine-kpi-text">
-              {averageUtilization === undefined
-                ? "Not enough data"
-                : num(averageUtilization) + "%"}
-            </strong>
-            <small>This month · active equipment</small>
-          </p>
-        </div>
-        <div>
-          <span>
-            <ClipboardList aria-hidden="true" />
-          </span>
-          <p>
-            Total Completed Jobs
-            <strong>{analytics?.totalCompletedJobs ?? 0}</strong>
-            <small>Unique business jobs</small>
-          </p>
         </div>
       </div>
       <div className="machinery-toolbar">
@@ -1186,11 +1278,11 @@ export function MachineryEquipment() {
           onChange={(event) => setCategory(event.target.value)}
         >
           <option value="all">All Equipment</option>
-          {categories
-            .filter((entry) => items.some((item) => item.kind === entry.kind))
-            .map((entry) => (
-              <option key={entry.kind} value={entry.kind}>
-                {entry.label}
+          {[...new Set(items.map((item) => item.kind))]
+            .sort((a, b) => labelFor(a).localeCompare(labelFor(b)))
+            .map((kind) => (
+              <option key={kind} value={kind}>
+                {labelFor(kind)}
               </option>
             ))}
         </select>
@@ -1219,20 +1311,15 @@ export function MachineryEquipment() {
         >
           <Plus size={18} aria-hidden="true" /> Add Equipment
         </button>
-        <label className="machine-archived">
-          <input
-            type="checkbox"
-            checked={archived}
-            onChange={(event) => setArchived(event.target.checked)}
-          />{" "}
-          Archived
-        </label>
       </div>
       {loading && <p role="status">Loading equipment…</p>}
       {error && (
         <p role="alert">
           Equipment could not be loaded.{" "}
-          <button type="button" onClick={() => setRevision((value) => value + 1)}>
+          <button
+            type="button"
+            onClick={() => setRevision((value) => value + 1)}
+          >
             Retry
           </button>
         </p>
@@ -1251,17 +1338,32 @@ export function MachineryEquipment() {
                   return (
                     <article
                       key={item.id}
+                      data-equipment-id={item.id}
                       className={
                         "machine-card" +
-                        (selected === item.id ? " selected" : "")
+                        (chosen?.id === item.id ? " selected" : "")
                       }
-                      onClick={() => setSelected(item.id)}
+                      tabIndex={0}
+                      aria-label={`Open analytics for ${item.name}`}
+                      onClick={() => selectEquipment(item.id)}
+                      onKeyDown={(event) => {
+                        if (
+                          event.target === event.currentTarget &&
+                          (event.key === "Enter" || event.key === " ")
+                        ) {
+                          event.preventDefault();
+                          selectEquipment(item.id);
+                        }
+                      }}
                     >
                       <button
                         type="button"
                         aria-label={`Select ${item.name}`}
                         className="machine-image-button"
-                        onClick={() => setSelected(item.id)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          selectEquipment(item.id);
+                        }}
                       >
                         <img
                           src={item.photoDataUrl || imageFor(item.kind)}
@@ -1275,7 +1377,7 @@ export function MachineryEquipment() {
                           }
                         />
                       </button>
-                      {selected === item.id && (
+                      {chosen?.id === item.id && (
                         <CircleCheck
                           className="machine-selected-icon"
                           size={24}
@@ -1284,16 +1386,28 @@ export function MachineryEquipment() {
                       )}
                       <div className="machine-card-body">
                         <h3>{item.name}</h3>
-                        <p>
-                          {item.brand && item.model
-                            ? item.brand + " · " + item.model + " · "
-                            : ""}
-                          {labelFor(item.kind)}
-                        </p>
+                        {[item.brand, item.model].some(
+                          (part) =>
+                            part &&
+                            !item.name
+                              .toLowerCase()
+                              .includes(part.toLowerCase()),
+                        ) && (
+                          <p>
+                            {[item.brand, item.model]
+                              .filter(
+                                (part) =>
+                                  part &&
+                                  !item.name
+                                    .toLowerCase()
+                                    .includes(part.toLowerCase()),
+                              )
+                              .join(" · ")}
+                          </p>
+                        )}
                         <small>
-                          {item.photoDataUrl
-                            ? "Owner photo"
-                            : "Representative image"}
+                          {labelFor(item.kind)}
+                          {!item.photoDataUrl && " · Representative image"}
                         </small>
                         <span className="machine-pill">
                           {statusLabel(item)}
@@ -1311,24 +1425,6 @@ export function MachineryEquipment() {
                           </div>
                         </div>
                         <div className="machine-card-actions">
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setSelected(item.id);
-                            }}
-                          >
-                            View
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setEditor(item);
-                            }}
-                          >
-                            Edit
-                          </button>
                           <details
                             className="machine-card-menu"
                             onClick={(event) => event.stopPropagation()}
@@ -1341,7 +1437,19 @@ export function MachineryEquipment() {
                             <div>
                               <button
                                 type="button"
-                                onClick={() => setConfirmArchiveItem(item)}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setEditor(item);
+                                }}
+                              >
+                                Edit Equipment
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setConfirmArchiveItem(item);
+                                }}
                               >
                                 {item.active ? "Archive" : "Restore"}
                               </button>
@@ -1364,11 +1472,11 @@ export function MachineryEquipment() {
               </div>
             )}
           </div>
-          {chosen && work && (
+          {chosen && work && !periodLoading && (
             <EquipmentDetails
+              key={chosen.id}
               item={chosen}
               work={work}
-              allWork={analytics?.byId[chosen.id] ?? emptyWork(chosen.id)}
               all={items}
               period={period}
               setPeriod={setPeriod}
@@ -1376,10 +1484,21 @@ export function MachineryEquipment() {
               setFrom={setFrom}
               to={to}
               setTo={setTo}
-              select={setSelected}
-              timeZone={timeZone}
-              edit={() => setEditor(chosen)}
-              toggleArchive={() => setConfirmArchiveItem(chosen)}
+              select={selectEquipment}
+              mobileOpen={mobileOpen}
+              closeMobile={() => {
+                setMobileOpen(false);
+                requestAnimationFrame(() => {
+                  const card = [
+                    ...document.querySelectorAll<HTMLElement>(
+                      "[data-equipment-id]",
+                    ),
+                  ].find(
+                    (element) => element.dataset.equipmentId === chosen.id,
+                  );
+                  card?.focus();
+                });
+              }}
               periodFrom={start}
               periodTo={end}
               saveAvailability={async (hours) => {
@@ -1402,6 +1521,17 @@ export function MachineryEquipment() {
               }}
             />
           )}
+          {chosen && periodLoading && (
+            <aside
+              className="machine-detail machine-detail-loading"
+              role="status"
+              aria-label="Loading equipment analytics"
+            >
+              <div />
+              <div />
+              <div />
+            </aside>
+          )}
         </div>
       )}
       {editor && (
@@ -1416,7 +1546,9 @@ export function MachineryEquipment() {
       )}
       <ConfirmDialog
         open={Boolean(confirmArchiveItem)}
-        title={confirmArchiveItem?.active ? "Archive Equipment" : "Restore Equipment"}
+        title={
+          confirmArchiveItem?.active ? "Archive Equipment" : "Restore Equipment"
+        }
         description={
           confirmArchiveItem
             ? `${confirmArchiveItem.active ? "Archive" : "Restore"} ${confirmArchiveItem.name}?`
@@ -1425,7 +1557,9 @@ export function MachineryEquipment() {
         confirmLabel={confirmArchiveItem?.active ? "Archive" : "Restore"}
         cancelLabel="Cancel"
         busy={archiveBusy}
-        onConfirm={() => confirmArchiveItem && void executeArchive(confirmArchiveItem)}
+        onConfirm={() =>
+          confirmArchiveItem && void executeArchive(confirmArchiveItem)
+        }
         onCancel={() => !archiveBusy && setConfirmArchiveItem(null)}
       />
     </section>

@@ -10,7 +10,7 @@ import {
   IndianRupee,
   Calculator,
 } from "lucide-react";
-import { formatDurationLabel, formatTime12h } from "@kisan/domain";
+import { farmerWorkBillingDisplay, formatTime12h } from "@kisan/domain";
 
 export interface AddWorkSummaryProps {
   farmer?: {
@@ -60,42 +60,13 @@ function formatDate(dateStr?: string): string {
   }
 }
 
-function formatUnitLabel(unit?: string, qty?: string): string {
-  const q = qty ? `${qty} ` : "";
-  if (!unit) return `${q}Acres`;
-  switch (unit.toUpperCase()) {
-    case "ACRE":
-      return `${q}Acres`;
-    case "HOUR":
-      return `${q}Hours`;
-    case "TRIP":
-      return `${q}Trips`;
-    default:
-      return `${q}${unit.toLowerCase()}`;
-  }
-}
-
-function formatRateLabel(unit?: string): string {
-  if (!unit) return "Rate per Acre";
-  switch (unit.toUpperCase()) {
-    case "ACRE":
-      return "Rate per Acre";
-    case "HOUR":
-      return "Rate per Hour";
-    case "TRIP":
-      return "Rate per Trip";
-    default:
-      return "Rate";
-  }
-}
-
 export function AddWorkSummary({
   farmer,
   machineryName = "Tractor + Rotavator",
   workType = "Rotavator (Cultivation)",
   workDate = "2025-01-26",
-  unit = "ACRE",
-  quantity = "3.50",
+  unit = "",
+  quantity = "",
   startTime,
   endTime,
   endsNextDay = false,
@@ -107,19 +78,13 @@ export function AddWorkSummary({
   const formattedRate = rate.toLocaleString("en-IN");
   const formattedTotal = Math.round(totalPaise / 100).toLocaleString("en-IN");
   const formattedDate = formatDate(workDate);
-  const formattedArea = formatUnitLabel(unit, quantity);
-  const rateLabel = formatRateLabel(unit);
+  const billing = farmerWorkBillingDisplay({ unit, quantity, totalMinutes });
 
   const formattedStart = formatTime12h(startTime) || "Not set";
   const formattedEnd = endTime
     ? `${formatTime12h(endTime)}${endsNextDay ? " (Next Day)" : ""}`
     : "Not set";
-  const formattedDuration =
-    totalMinutes && totalMinutes > 0
-      ? formatDurationLabel(totalMinutes)
-      : quantity
-        ? `${quantity} Hours`
-        : "Not calculated";
+  const formattedDuration = billing.quantityValue;
 
   return (
     <aside
@@ -156,16 +121,24 @@ export function AddWorkSummary({
 
             {farmer?.mobile && (
               <div className="flex items-center gap-1.5 text-xs text-gray-600 mt-1 tabular-nums">
-                <Phone className="w-3.5 h-3.5 text-gray-400" aria-hidden="true" />
+                <Phone
+                  className="w-3.5 h-3.5 text-gray-400"
+                  aria-hidden="true"
+                />
                 <span>
-                  {farmer.mobile.startsWith("+") ? farmer.mobile : `+91 ${farmer.mobile}`}
+                  {farmer.mobile.startsWith("+")
+                    ? farmer.mobile
+                    : `+91 ${farmer.mobile}`}
                 </span>
               </div>
             )}
 
             {farmer?.village && (
               <div className="flex items-center gap-1.5 text-xs text-gray-600 mt-1">
-                <MapPin className="w-3.5 h-3.5 text-gray-400" aria-hidden="true" />
+                <MapPin
+                  className="w-3.5 h-3.5 text-gray-400"
+                  aria-hidden="true"
+                />
                 <span>{farmer.village}</span>
               </div>
             )}
@@ -180,11 +153,15 @@ export function AddWorkSummary({
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-1.5 text-xs text-gray-500 font-medium">
               <span>Machinery:</span>
-              <span className="font-bold text-gray-900 text-sm">{machineryName}</span>
+              <span className="font-bold text-gray-900 text-sm">
+                {machineryName}
+              </span>
             </div>
             <div className="flex items-center gap-1.5 text-xs text-gray-500 font-medium">
               <span>Work Type:</span>
-              <span className="font-medium text-gray-800 text-xs">{workType}</span>
+              <span className="font-medium text-gray-800 text-xs">
+                {workType}
+              </span>
             </div>
           </div>
         </div>
@@ -207,7 +184,9 @@ export function AddWorkSummary({
                   <Clock className="w-4 h-4 text-gray-400" aria-hidden="true" />
                   <span>Start Time:</span>
                 </div>
-                <span className="font-medium text-gray-900">{formattedStart}</span>
+                <span className="font-medium text-gray-900">
+                  {formattedStart}
+                </span>
               </div>
 
               <div className="flex items-center justify-between text-xs sm:text-sm">
@@ -215,13 +194,18 @@ export function AddWorkSummary({
                   <Clock className="w-4 h-4 text-gray-400" aria-hidden="true" />
                   <span>End Time:</span>
                 </div>
-                <span className="font-medium text-gray-900">{formattedEnd}</span>
+                <span className="font-medium text-gray-900">
+                  {formattedEnd}
+                </span>
               </div>
 
               <div className="flex items-center justify-between text-xs sm:text-sm">
                 <div className="flex items-center gap-2 text-gray-600">
-                  <Layers className="w-4 h-4 text-gray-400" aria-hidden="true" />
-                  <span>Total Duration:</span>
+                  <Layers
+                    className="w-4 h-4 text-gray-400"
+                    aria-hidden="true"
+                  />
+                  <span>{billing.quantityLabel}:</span>
                 </div>
                 <span className="font-semibold text-[#075C2D]">
                   {formattedDuration}
@@ -232,10 +216,10 @@ export function AddWorkSummary({
             <div className="flex items-center justify-between text-xs sm:text-sm">
               <div className="flex items-center gap-2 text-gray-600">
                 <Layers className="w-4 h-4 text-gray-400" aria-hidden="true" />
-                <span>{unit.toUpperCase() === "TRIP" ? "Trips:" : "Area:"}</span>
+                <span>{billing.quantityLabel}:</span>
               </div>
               <span className="font-medium text-gray-900">
-                {quantity ? formattedArea : "Not set"}
+                {quantity ? billing.quantityValue : "Not set"}
               </span>
             </div>
           )}
@@ -243,8 +227,11 @@ export function AddWorkSummary({
           {/* Rate */}
           <div className="flex items-center justify-between text-xs sm:text-sm">
             <div className="flex items-center gap-2 text-gray-600">
-              <IndianRupee className="w-4 h-4 text-gray-400" aria-hidden="true" />
-              <span>{rateLabel}:</span>
+              <IndianRupee
+                className="w-4 h-4 text-gray-400"
+                aria-hidden="true"
+              />
+              <span>{billing.rateLabel}:</span>
             </div>
             <span className="font-medium text-gray-900">
               {rate > 0 ? `₹ ${formattedRate}` : "Not set"}

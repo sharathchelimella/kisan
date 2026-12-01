@@ -217,11 +217,12 @@ export const mongoFarmers: FarmerRepository = {
   },
   async delete(businessId, id) {
     if (!isValidObjectId(id)) return { success: false };
-    const [hasJobs, hasInvoices] = await Promise.all([
+    const [hasJobs, hasInvoices, hasReceipts] = await Promise.all([
       JobModel.exists({ businessId, farmerId: id }),
       InvoiceModel.exists({ businessId, farmerId: id }),
+      ReceiptModel.exists({ businessId, farmerId: id }),
     ]);
-    if (hasJobs || hasInvoices) {
+    if (hasJobs || hasInvoices || hasReceipts) {
       await FarmerModel.updateOne(
         { businessId, _id: id },
         { $set: { archivedAt: new Date() } },
@@ -392,6 +393,9 @@ export const mongoFarmers: FarmerRepository = {
       return {
         jobId: job._id.toString(),
         workDate: job.workDate,
+        village: job.village,
+        ...(job.fieldLocation && { fieldLocation: job.fieldLocation }),
+        ...(job.notes && { notes: job.notes }),
         state: job.state,
         invoiceId: job.invoiceId ? job.invoiceId.toString() : null,
         invoiceNumber: inv?.invoiceNumber,
@@ -422,6 +426,12 @@ export const mongoFarmers: FarmerRepository = {
               paidPaise: lb.paidPaise,
               duePaise: lb.duePaise,
               status: lb.status,
+              payments: lb.previousPayments,
+              unattributedPayments: job.lines.length > 1
+                ? (computedLines?.workPayments ?? []).filter((payment) => !payment.lineId)
+                : [],
+              reconciliationRequired: computedLines?.hasUnattributedPayments ||
+                (job.lines.length > 1 && (inv?.adjustmentPaise ?? 0) > 0),
             }),
           };
         }),

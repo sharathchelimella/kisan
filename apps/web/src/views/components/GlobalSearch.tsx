@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
   Search,
   User,
@@ -14,6 +15,7 @@ import { farmersClient } from "../../services/farmers";
 import { invoiceClient } from "../../services/invoices";
 import { jobReadClient } from "../../services/job-records";
 import { catalogClient } from "../../services/catalog";
+import { localizedCurrency, localizedDate } from "../../i18n/format";
 
 interface SearchResultItem {
   id: string;
@@ -24,6 +26,7 @@ interface SearchResultItem {
 }
 
 export function GlobalSearch() {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -60,7 +63,10 @@ export function GlobalSearch() {
               id: f.id,
               category: "Farmer",
               title: f.name,
-              subtitle: `Village: ${f.village || "—"} · Mobile: ${f.mobile || "—"}`,
+              subtitle: t("shell.villageMobile", {
+                village: f.village || "—",
+                mobile: f.mobile || "—",
+              }),
               url: `/farmers/${f.id}`,
             });
           }
@@ -68,17 +74,15 @@ export function GlobalSearch() {
 
         // 2. Invoices / Bills
         if (invoices.status === "fulfilled" && invoices.value?.items) {
-          const inr = new Intl.NumberFormat("en-IN", {
-            style: "currency",
-            currency: "INR",
-            maximumFractionDigits: 0,
-          });
           for (const inv of invoices.value.items) {
             combined.push({
               id: inv.id,
               category: "Invoice",
-              title: `Bill ${inv.invoiceNumber}`,
-              subtitle: `Farmer: ${inv.farmerSnapshot?.name || "Farmer"} · Due: ${inr.format((inv.duePaise || 0) / 100)}`,
+              title: t("shell.bill", { number: inv.invoiceNumber }),
+              subtitle: t("shell.farmerDue", {
+                farmer: inv.farmerSnapshot?.name || t("shell.category.Farmer"),
+                due: localizedCurrency(inv.duePaise || 0, i18n.language),
+              }),
               url: `/invoices/${inv.id}`,
             });
           }
@@ -86,17 +90,19 @@ export function GlobalSearch() {
 
         // 3. Work Records
         if (jobs.status === "fulfilled" && jobs.value?.items) {
-          const inr = new Intl.NumberFormat("en-IN", {
-            style: "currency",
-            currency: "INR",
-            maximumFractionDigits: 0,
-          });
           for (const j of jobs.value.items) {
             combined.push({
               id: j.id,
               category: "Work",
-              title: `Work #${j.id.slice(-6)} · ${j.services?.[0] || "Ploughing"}`,
-              subtitle: `Farmer: ${j.farmerName || "Farmer"} · ${j.workDate} · ${inr.format((j.totalPaise || 0) / 100)}`,
+              title: t("shell.work", {
+                number: j.id.slice(-6),
+                service: j.services?.[0] || "Ploughing",
+              }),
+              subtitle: t("shell.farmerWork", {
+                farmer: j.farmerName || t("shell.category.Farmer"),
+                date: localizedDate(j.workDate, i18n.language),
+                amount: localizedCurrency(j.totalPaise || 0, i18n.language),
+              }),
               url: `/jobs/${j.id}`,
             });
           }
@@ -105,12 +111,15 @@ export function GlobalSearch() {
         // 4. Machinery
         if (equipment.status === "fulfilled" && equipment.value?.items) {
           for (const eq of equipment.value.items) {
-            if (eq.name.toLowerCase().includes(q) || eq.kind.toLowerCase().includes(q)) {
+            if (
+              eq.name.toLowerCase().includes(q) ||
+              eq.kind.toLowerCase().includes(q)
+            ) {
               combined.push({
                 id: eq.id,
                 category: "Machinery",
                 title: eq.name,
-                subtitle: `Kind: ${eq.kind}${eq.serialOrRegistration ? ` · Reg: ${eq.serialOrRegistration}` : ""}`,
+                subtitle: `${t("shell.equipmentKind", { kind: eq.kind })}${eq.serialOrRegistration ? ` · ${t("shell.registration", { registration: eq.serialOrRegistration })}` : ""}`,
                 url: `/machinery?equipmentId=${encodeURIComponent(eq.id)}`,
               });
             }
@@ -126,12 +135,15 @@ export function GlobalSearch() {
     }, 200);
 
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, t, i18n.language]);
 
   // Click outside to close
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
         setOpen(false);
       }
     }
@@ -168,13 +180,25 @@ export function GlobalSearch() {
   const getCategoryIcon = (cat: SearchResultItem["category"]) => {
     switch (cat) {
       case "Farmer":
-        return <User size={13} className="text-purple-600" aria-hidden="true" />;
+        return (
+          <User size={13} className="text-purple-600" aria-hidden="true" />
+        );
       case "Invoice":
-        return <Receipt size={13} className="text-blue-600" aria-hidden="true" />;
+        return (
+          <Receipt size={13} className="text-blue-600" aria-hidden="true" />
+        );
       case "Work":
-        return <Briefcase size={13} className="text-emerald-600" aria-hidden="true" />;
+        return (
+          <Briefcase
+            size={13}
+            className="text-emerald-600"
+            aria-hidden="true"
+          />
+        );
       case "Machinery":
-        return <Tractor size={13} className="text-amber-600" aria-hidden="true" />;
+        return (
+          <Tractor size={13} className="text-amber-600" aria-hidden="true" />
+        );
     }
   };
 
@@ -201,9 +225,9 @@ export function GlobalSearch() {
             if (query.trim()) setOpen(true);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Search farmer, bill, or work…"
+          placeholder={t("shell.searchPlaceholder")}
           className="w-full pl-9 pr-9 py-2 text-xs md:text-sm rounded-xl border border-[#E3E8E4] bg-white hover:border-[#15803D]/40 focus-visible:border-[#15803D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#15803D]/25 text-[#17251C] transition-colors placeholder:text-[#647067]/70"
-          aria-label="Global search"
+          aria-label={t("shell.globalSearch")}
         />
         {loading && (
           <Loader2
@@ -221,7 +245,7 @@ export function GlobalSearch() {
               setOpen(false);
             }}
             className="absolute right-2.5 p-1 text-[#647067] hover:text-[#17251C] rounded-md transition-colors"
-            aria-label="Clear search"
+            aria-label={t("shell.clearSearch")}
           >
             <X size={14} aria-hidden="true" />
           </button>
@@ -236,7 +260,7 @@ export function GlobalSearch() {
         >
           {results.length === 0 && !loading ? (
             <div className="p-4 text-center text-xs text-[#647067]">
-              No records found for “<span className="font-semibold">{query}</span>”
+              {t("shell.noResults", { query })}
             </div>
           ) : (
             <div className="divide-y divide-[#F1F5F3]">
@@ -246,8 +270,11 @@ export function GlobalSearch() {
                   type="button"
                   onClick={() => handleSelect(item)}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between transition-colors ${selectedIndex === idx ? "bg-emerald-50/70" : "hover:bg-gray-50"
-                    }`}
+                  className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between transition-colors ${
+                    selectedIndex === idx
+                      ? "bg-emerald-50/70"
+                      : "hover:bg-gray-50"
+                  }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="w-6 h-6 rounded-lg bg-[#F8FAF9] border border-[#E3E8E4] flex items-center justify-center flex-shrink-0">
@@ -259,7 +286,7 @@ export function GlobalSearch() {
                           {item.title}
                         </span>
                         <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-gray-100 text-[#647067]">
-                          {item.category}
+                          {t(`shell.category.${item.category}`)}
                         </span>
                       </div>
                       <p className="text-[11px] text-[#647067] truncate mt-0.5">
@@ -267,7 +294,11 @@ export function GlobalSearch() {
                       </p>
                     </div>
                   </div>
-                  <ChevronRight size={13} className="text-[#647067] flex-shrink-0 ml-2" aria-hidden="true" />
+                  <ChevronRight
+                    size={13}
+                    className="text-[#647067] flex-shrink-0 ml-2"
+                    aria-hidden="true"
+                  />
                 </button>
               ))}
             </div>

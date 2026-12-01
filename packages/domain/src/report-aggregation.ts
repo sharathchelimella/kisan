@@ -32,6 +32,8 @@ export type ReportJob = {
 };
 export type ReportInvoice = {
   id: string;
+  jobId?: string;
+  workDate?: string;
   farmerId: string;
   issuedDate: string;
   village?: string;
@@ -53,6 +55,7 @@ export type ReportReceipt = {
   allocations?: { invoiceId: string; lineId?: string; amountPaise: number }[];
 };
 export type ReportSource = {
+  businessName?: string;
   jobs: ReportJob[];
   invoices: ReportInvoice[];
   receipts: ReportReceipt[];
@@ -60,6 +63,7 @@ export type ReportSource = {
   equipment?: Equipment[];
   farmerVillages?: Record<string, string>;
   farmerNames?: Record<string, string>;
+  activeFarmerIds?: string[];
 };
 
 const sum = (numbers: number[]) =>
@@ -93,11 +97,7 @@ export function equipmentShare(
     lines.map((line, index) => {
       const ids = [...new Set(line.equipmentIds)].sort();
       if (!ids.includes(equipmentId)) return 0;
-      const shares = split(
-        lineShares(amount, lines)[index],
-        ids.map(() => 1),
-      );
-      return shares[ids.indexOf(equipmentId)];
+      return lineShares(amount, lines)[index];
     }),
   );
 }
@@ -140,6 +140,7 @@ function normalizeText(value?: string) {
 }
 function bucket(date: string, groupBy: ReportQuery["groupBy"]) {
   if (groupBy === "day") return date;
+  if (groupBy === "year") return `${date.slice(0, 4)}-01-01`;
   if (groupBy === "month") return `${date.slice(0, 7)}-01`;
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
@@ -150,11 +151,17 @@ function buckets(query: ReportQuery) {
   const cursor = new Date(`${query.from}T00:00:00Z`);
   const end = new Date(`${query.to}T00:00:00Z`);
   if (query.groupBy === "month") cursor.setUTCDate(1);
+  if (query.groupBy === "year") {
+    cursor.setUTCMonth(0);
+    cursor.setUTCDate(1);
+  }
   for (
     ;
     cursor <= end;
-    query.groupBy === "month"
-      ? cursor.setUTCMonth(cursor.getUTCMonth() + 1)
+    query.groupBy === "month" || query.groupBy === "year"
+      ? query.groupBy === "year"
+        ? cursor.setUTCFullYear(cursor.getUTCFullYear() + 1)
+        : cursor.setUTCMonth(cursor.getUTCMonth() + 1)
       : cursor.setUTCDate(
           cursor.getUTCDate() + (query.groupBy === "week" ? 7 : 1),
         )
@@ -244,7 +251,8 @@ export function aggregateReport(
       );
       if (alloc.lineId) {
         const lineMap =
-          explicitLinePaidAsOf.get(alloc.invoiceId) ?? new Map<string, number>();
+          explicitLinePaidAsOf.get(alloc.invoiceId) ??
+          new Map<string, number>();
         lineMap.set(
           alloc.lineId,
           (lineMap.get(alloc.lineId) ?? 0) + alloc.amountPaise,
@@ -270,7 +278,8 @@ export function aggregateReport(
       const rawRem = invoice.lines.map((line) =>
         Math.max(
           0,
-          line.amountPaise - (line.lineId ? (linePaidMap.get(line.lineId) ?? 0) : 0),
+          line.amountPaise -
+            (line.lineId ? (linePaidMap.get(line.lineId) ?? 0) : 0),
         ),
       );
       const matchedExplicitSum = sum(
@@ -405,6 +414,21 @@ export function aggregateReport(
         ),
       ),
       workCount: new Set(rows.map((row) => row.job.id)).size,
+      serviceAcres: sum(
+        rows
+          .filter((row) => row.line.unit === "ACRE")
+          .map((row) => Number(row.line.quantity ?? 0)),
+      ),
+      billableHours: sum(
+        rows
+          .filter((row) => row.line.unit === "HOUR")
+          .map((row) => Number(row.line.quantity ?? 0)),
+      ),
+      trips: sum(
+        rows
+          .filter((row) => row.line.unit === "TRIP")
+          .map((row) => Number(row.line.quantity ?? 0)),
+      ),
     };
   });
 
@@ -518,6 +542,7 @@ export function aggregateReport(
           serviceAcres: Math.round(eqWork.serviceAcres * 10) / 10,
           trips: Math.round(eqWork.trips * 10) / 10,
           associatedWorkPaise: eqWork.associatedWorkPaise,
+          trend: eqWork.trend,
           partners: eqWork.partners.map((p) => ({
             ...p,
             equipmentName:
@@ -526,21 +551,11 @@ export function aggregateReport(
             kind: catalogById.get(p.equipmentId)?.kind,
           })),
         }),
-        workValuePaise: sum(
-          matchingJobs.flatMap((job) =>
-            job.lines
-              .filter((line) =>
-                lineMatchesFilters(line, { ...query, equipmentId: undefined }),
-              )
-              .map((line) =>
-                equipmentShare(line.amountPaise, [line], equipmentId),
-              ),
-          ),
-        ),
+        workValuePaise: eqWork?.associatedWorkPaise ?? 0,
         collectionsPaise: sum(
           receiptRows.map((row) =>
             row.invoice
-              ? selectedAmount(row.receipt.amountPaise, row.invoice.lines, {
+              ? selectedAmount(row.amount, row.invoice.lines, {
                   serviceId: query.serviceId,
                   equipmentId,
                 })
@@ -549,7 +564,7 @@ export function aggregateReport(
         ),
         estimatedOutstandingPaise: sum(
           dueRows.map((row) =>
-            selectedAmount(row.due, row.invoice.lines, {
+            selectedInvoiceDueAmount(row.invoice, row.due, {
               serviceId: query.serviceId,
               equipmentId,
             }),
@@ -584,7 +599,8 @@ export function aggregateReport(
     .filter((value): value is number => value !== null);
   const avgPaymentDays = paymentDurations.length
     ? Math.round(
-        (paymentDurations.reduce((a, b) => a + b, 0) / paymentDurations.length) *
+        (paymentDurations.reduce((a, b) => a + b, 0) /
+          paymentDurations.length) *
           10,
       ) / 10
     : undefined;
@@ -600,7 +616,8 @@ export function aggregateReport(
   const pendingPct =
     collectionDenominator > 0
       ? Math.round(
-          (100 - Math.min(100, (collectionsPaise / collectionDenominator) * 100)) *
+          (100 -
+            Math.min(100, (collectionsPaise / collectionDenominator) * 100)) *
             10,
         ) / 10
       : undefined;
@@ -629,9 +646,156 @@ export function aggregateReport(
         outstandingPaise: sum(fDueRows.map((r) => r.amount)),
       };
     })
-    .sort((a, b) => b.workValuePaise - a.workValuePaise || b.outstandingPaise - a.outstandingPaise);
+    .sort(
+      (a, b) =>
+        b.workValuePaise - a.workValuePaise ||
+        b.outstandingPaise - a.outstandingPaise,
+    );
+
+  const workRecords = workRows
+    .map(({ job, line, amount }) => ({
+      jobId: job.id,
+      farmerId: job.farmerId,
+      farmerName: source.farmerNames?.[job.farmerId] ?? job.farmerId,
+      village: job.village ?? source.farmerVillages?.[job.farmerId] ?? "",
+      workDate: job.workDate,
+      serviceId: line.serviceId,
+      serviceName: line.serviceName,
+      equipmentNames: [...new Set(line.equipmentIds)].map(
+        (id) => source.equipmentNames?.[id] ?? id,
+      ),
+      unit: line.unit ?? "FIXED",
+      quantity: line.quantity ?? "1",
+      ...(line.operatingHours !== undefined && {
+        operatingHours: Number(line.operatingHours),
+      }),
+      amountPaise: amount,
+      ...(job.invoiceId && { invoiceId: job.invoiceId }),
+    }))
+    .sort((a, b) => b.workDate.localeCompare(a.workDate));
+  const villageNames = [
+    ...new Set(workRecords.map((row) => row.village).filter(Boolean)),
+  ];
+  const villages = villageNames
+    .map((village) => {
+      const records = workRecords.filter((row) => row.village === village);
+      const jobs = new Set(records.map((row) => row.jobId));
+      const value = sum(records.map((row) => row.amountPaise));
+      return {
+        village,
+        activeFarmers: new Set(
+          (
+            source.activeFarmerIds ?? [
+              ...new Set(records.map((row) => row.farmerId)),
+            ]
+          ).filter(
+            (id) =>
+              (!query.farmerId || id === query.farmerId) &&
+              source.farmerVillages?.[id] === village,
+          ),
+        ).size,
+        completedJobs: jobs.size,
+        workValuePaise: value,
+        avgWorkValuePaise: jobs.size ? Math.round(value / jobs.size) : 0,
+      };
+    })
+    .sort((a, b) => b.workValuePaise - a.workValuePaise);
+
+  const cohort = issuedInvoices.filter(
+    (invoice) =>
+      invoice.issuedDate >= query.from &&
+      invoice.issuedDate <= query.to &&
+      invoice.issuedDate <= query.asOf &&
+      invoiceMatchesStatus(invoice),
+  );
+  const cohortIds = new Set(cohort.map((invoice) => invoice.id));
+  const cohortBilled = sum(
+    cohort.map((invoice) =>
+      selectedAmount(
+        Math.max(0, invoice.totalPaise - (invoice.adjustmentPaise ?? 0)),
+        invoice.lines,
+        query,
+      ),
+    ),
+  );
+  const cohortDues = dueRows.filter((row) => cohortIds.has(row.invoice.id));
+  const cohortOutstanding = sum(cohortDues.map((row) => row.amount));
+  const cohortCollected = Math.max(0, cohortBilled - cohortOutstanding);
+  const ageGroups = [
+    { label: "0–30 days", min: 0, max: 30 },
+    { label: "31–60 days", min: 31, max: 60 },
+    { label: "61–90 days", min: 61, max: 90 },
+    { label: "Above 90 days", min: 91, max: Infinity },
+  ];
+  const aging = ageGroups.map((group) => {
+    const rows = cohortDues.filter(({ invoice }) => {
+      const days = Math.max(
+        0,
+        Math.floor(
+          (Date.parse(query.asOf) - Date.parse(invoice.issuedDate)) /
+            86_400_000,
+        ),
+      );
+      return days >= group.min && days <= group.max;
+    });
+    return {
+      label: group.label,
+      count: rows.length,
+      amountPaise: sum(rows.map((row) => row.amount)),
+    };
+  });
+  const outstandingFarmerIds = [
+    ...new Set(cohortDues.map((row) => row.invoice.farmerId).filter(Boolean)),
+  ];
+  const outstandingFarmers = outstandingFarmerIds
+    .map((farmerId) => {
+      const rows = cohortDues.filter(
+        (row) => row.invoice.farmerId === farmerId,
+      );
+      return {
+        farmerId,
+        farmerName: source.farmerNames?.[farmerId] ?? farmerId,
+        village:
+          source.farmerVillages?.[farmerId] ?? rows[0]?.invoice.village ?? "",
+        outstandingWorks: new Set(
+          rows.map((row) => row.invoice.jobId ?? row.invoice.id),
+        ).size,
+        oldestOutstandingWork: rows
+          .map((row) => row.invoice.workDate ?? row.invoice.issuedDate)
+          .sort()[0],
+        pendingPaise: sum(rows.map((row) => row.amount)),
+      };
+    })
+    .sort((a, b) => b.pendingPaise - a.pendingPaise);
+  let weightedDays = 0;
+  let weightedPaise = 0;
+  for (const receipt of asOfReceipts) {
+    for (const alloc of receiptAllocationsFor(receipt)) {
+      const invoice = invoiceMap.get(alloc.invoiceId);
+      if (!invoice || !cohortIds.has(invoice.id)) continue;
+      const line = alloc.lineId
+        ? invoice.lines.find((item) => item.lineId === alloc.lineId)
+        : undefined;
+      const amount = selectedAmount(
+        alloc.amountPaise,
+        line ? [line] : invoice.lines,
+        query,
+      );
+      if (!amount) continue;
+      const days = Math.max(
+        0,
+        Math.round(
+          (Date.parse(receipt.paymentDate) - Date.parse(invoice.issuedDate)) /
+            86_400_000,
+        ),
+      );
+      weightedDays += amount * days;
+      weightedPaise += amount;
+    }
+  }
 
   return {
+    businessName: source.businessName ?? "Kisan Machinery Manager",
     query,
     summary: {
       workValuePaise,
@@ -656,5 +820,23 @@ export function aggregateReport(
     equipment,
     farmers,
     collectionsByMethod,
+    workRecords,
+    villages,
+    collectionAnalysis: {
+      billedPaise: cohortBilled,
+      collectedPaise: cohortCollected,
+      outstandingPaise: cohortOutstanding,
+      ...(cohortBilled > 0 && {
+        collectionRatePct:
+          Math.round((cohortCollected / cohortBilled) * 1000) / 10,
+      }),
+      ...(weightedPaise > 0 && {
+        weightedAvgPaymentDays:
+          Math.round((weightedDays / weightedPaise) * 10) / 10,
+      }),
+      farmersWithOutstanding: outstandingFarmers.length,
+      aging,
+      farmers: outstandingFarmers,
+    },
   };
 }

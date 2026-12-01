@@ -3,7 +3,7 @@ import type { Report, ReportQuery } from "@kisan/contracts";
 import { reportClient } from "../services/reports";
 import { subscribeDataSync } from "../services/sync";
 
-export function useReport(query: ReportQuery) {
+export function useReport(query: ReportQuery, enabled = true) {
   const [data, setData] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -15,6 +15,12 @@ export function useReport(query: ReportQuery) {
   }, []);
 
   useEffect(() => {
+    if (!enabled) {
+      setData(null);
+      setError(false);
+      setLoading(false);
+      return;
+    }
     const value = JSON.parse(key) as ReportQuery;
     if (!value.from || !value.to || value.from > value.to) {
       setData(null);
@@ -41,7 +47,7 @@ export function useReport(query: ReportQuery) {
     return () => {
       active = false;
     };
-  }, [key, revision]);
+  }, [key, revision, enabled]);
 
   return { data, loading, error };
 }

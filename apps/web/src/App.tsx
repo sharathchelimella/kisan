@@ -1,6 +1,8 @@
 import { WorkRecordsPage, WorkRecordPage } from "./views/pages/WorkRecordsPage";
 import { InvoicesPage, InvoicePage } from "./views/pages/InvoicesPage";
 import { PaymentsPage } from "./views/pages/PaymentsPage";
+import { ExpensesPage } from "./views/pages/ExpensesPage";
+import { ExpenseEntryPage } from "./views/pages/ExpenseEntryPage";
 import { DashboardPage } from "./views/pages/DashboardPage";
 import { ReportsPage } from "./views/pages/ReportsPage";
 import { SettingsPage } from "./views/pages/SettingsPage";
@@ -8,7 +10,6 @@ import { SettingsPage } from "./views/pages/SettingsPage";
 import { AddWorkPage } from "./views/pages/AddWorkPage";
 import { MachineryPage } from "./views/pages/MachineryPage";
 import { PaymentDetailPage } from "./views/pages/PaymentDetailPage";
-import { OutstandingBalancesPage } from "./views/pages/OutstandingBalancesPage";
 import { MachineryDetailPage } from "./views/pages/MachineryDetailPage";
 import { ActivityHistoryPage } from "./views/pages/ActivityHistoryPage";
 import {
@@ -84,6 +85,8 @@ function AppRoutes() {
                 <InvoicesPage />
               ) : page === "payments" ? (
                 <PaymentsPage />
+              ) : page === "expenses" ? (
+                <ExpensesPage />
               ) : page === "machinery" ? (
                 <MachineryPage />
               ) : (
@@ -95,8 +98,15 @@ function AppRoutes() {
         <Route path="/jobs/:id" element={<WorkRecordPage />} />
         <Route path="/work-records/:id" element={<WorkRecordPage />} />
         <Route path="/invoices/:id" element={<InvoicePage />} />
-        <Route path="/payments/outstanding-balances" element={<OutstandingBalancesPage />} />
+        <Route
+          path="/payments/outstanding-balances"
+          element={<Navigate to="/payments" replace />}
+        />
         <Route path="/payments/:id" element={<PaymentDetailPage />} />
+        <Route path="/expenses/add" element={<ExpenseEntryPage mode="new" />} />
+        <Route path="/expenses/new" element={<ExpenseEntryPage mode="new" />} />
+        <Route path="/expenses/:id/edit" element={<ExpenseEntryPage mode="edit" />} />
+        <Route path="/expenses/:id" element={<ExpenseEntryPage mode="view" />} />
         <Route path="/machinery/:id" element={<MachineryDetailPage />} />
         <Route path="/activities" element={<ActivityHistoryPage />} />
 

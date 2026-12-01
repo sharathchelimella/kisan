@@ -8,13 +8,17 @@
     "start": "node --env-file-if-exists=.env dist/server.js",
     "auth:code": "tsx --env-file-if-exists=.env src/issue-registration-code.ts",
     "seed": "tsx --env-file-if-exists=.env src/seed.ts",
+    "seed:expenses": "tsx --env-file-if-exists=.env src/seed-expenses.ts",
     "reconcile": "node --env-file-if-exists=.env dist/reconcile.js",
     "migrate:unbilled": "tsx --env-file-if-exists=.env src/migrate-unbilled.ts",
     "drill:backup-restore": "tsx src/drills/backup-restore.drill.ts"
   },
   "dependencies": {
+    "@fontsource/noto-sans-devanagari": "^5.2.0",
+    "@fontsource/noto-sans-telugu": "^5.2.0",
     "@kisan/contracts": "*",
     "@kisan/domain": "*",
+    "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "mongoose": "^8.19.0",
     "pdfkit": "^0.21.0",

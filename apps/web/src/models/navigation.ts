@@ -18,6 +18,7 @@ export const pages = {
   jobs: { path: "/jobs", icon: ClipboardList },
   invoices: { path: "/invoices", icon: FileText },
   payments: { path: "/payments", icon: Wallet },
+  expenses: { path: "/expenses", icon: Wallet },
   reports: { path: "/reports", icon: ChartNoAxesCombined },
   settings: { path: "/settings", icon: Settings },
 } as const;
@@ -34,6 +35,7 @@ export const moreNavigation = [
   "machinery",
   "jobs",
   "invoices",
+  "expenses",
   "reports",
   "settings",
 ] as const;

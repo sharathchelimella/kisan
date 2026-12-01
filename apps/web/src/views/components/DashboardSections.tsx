@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   FileText,
   UserCheck,
+  WalletCards,
 } from "lucide-react";
 import { formatInr } from "./KpiCard";
 
@@ -35,6 +36,94 @@ export interface PendingPaymentFarmerItem {
   farmerId?: string;
   village?: string;
   pendingBillsCount?: number;
+  unpaidWorksCount?: number;
+}
+
+export function OutstandingPaymentsTable({
+  items = [],
+  asOf,
+}: {
+  items?: PendingPaymentFarmerItem[];
+  asOf: string;
+}) {
+  return (
+    <section
+      className="bg-white rounded-2xl border border-[#E3E8E4] p-4 md:p-5 shadow-xs min-w-0"
+      aria-labelledby="outstanding-title"
+    >
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div>
+          <h2
+            id="outstanding-title"
+            className="text-base font-bold text-[#17251C]"
+          >
+            Outstanding Payments
+          </h2>
+          <p className="text-[11px] text-[#647067]">
+            Balance as of {asOf} · highest first
+          </p>
+        </div>
+        <Link
+          to="/payments"
+          className="text-xs font-semibold text-[#15803D] hover:underline whitespace-nowrap"
+        >
+          View All{" "}
+          <ArrowRight size={13} className="inline" aria-hidden="true" />
+        </Link>
+      </div>
+      {items.length === 0 ? (
+        <p className="py-8 text-center text-sm text-[#647067]">
+          No outstanding farmer balances.
+        </p>
+      ) : (
+        <div className="space-y-1">
+          <div className="hidden sm:grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] gap-3 px-3 py-2 bg-[#F8FAF9] rounded-lg text-[11px] font-semibold text-[#647067]">
+            <span>Farmer / Village</span>
+            <span>Unpaid Works</span>
+            <span className="text-right">Pending Amount</span>
+          </div>
+          {[...items]
+            .sort((a, b) => b.pendingPaise - a.pendingPaise)
+            .map((row) => (
+              <Link
+                key={row.farmerId || row.farmerName}
+                to={
+                  row.farmerId
+                    ? `/farmers/${encodeURIComponent(row.farmerId)}`
+                    : "/farmers"
+                }
+                className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] gap-3 items-center px-3 py-2.5 border-b border-[#F1F5F3] last:border-0 rounded-lg hover:bg-emerald-50/40 no-underline focus-visible:outline-2 focus-visible:outline-[#15803D]"
+                aria-label={`View details for ${row.farmerName}, ${formatInr(row.pendingPaise)} pending`}
+              >
+                <span className="min-w-0">
+                  <strong className="block text-xs text-[#17251C] truncate">
+                    {row.farmerName}
+                  </strong>
+                  <span className="block text-[11px] text-[#647067] truncate">
+                    {row.village || "Village not recorded"}
+                  </span>
+                </span>
+                <span className="hidden sm:block text-xs text-[#526258] tabular-nums">
+                  {row.unpaidWorksCount ?? row.pendingBillsCount ?? 0}
+                </span>
+                <span className="text-right">
+                  <strong className="block text-xs text-[#B91C1C] tabular-nums">
+                    {formatInr(row.pendingPaise)}
+                  </strong>
+                  <span className="block text-[11px] text-[#15803D]">
+                    View Details →
+                  </span>
+                </span>
+                <span className="sm:hidden text-[11px] text-[#647067] col-span-2">
+                  {row.unpaidWorksCount ?? row.pendingBillsCount ?? 0} unpaid
+                  works
+                </span>
+              </Link>
+            ))}
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function getActivityRoute(item: {
@@ -45,6 +134,8 @@ export function getActivityRoute(item: {
 }): string {
   const targetId = item.entityId || item.id;
   const k = (item.kind || item.entityType || "").toUpperCase();
+
+  if (k.includes("EXPENSE")) return `/expenses/${encodeURIComponent(targetId)}`;
 
   if (k.includes("INVOICE")) {
     return `/invoices/${encodeURIComponent(targetId)}`;
@@ -67,6 +158,12 @@ export function getActivityRoute(item: {
 
 export function getActivityMeta(kind?: string) {
   const k = (kind || "").toUpperCase();
+
+  if (k.includes("EXPENSE")) return {
+    label: "Expense", icon: WalletCards,
+    badgeClass: "bg-amber-100 text-amber-900 border-amber-200",
+    iconColor: "text-amber-700 bg-amber-50",
+  };
 
   if (k.includes("PAYMENT") || k.includes("RECEIPT")) {
     return {
@@ -169,11 +266,10 @@ export function CompactRecentActivity({
                   </span>
 
                   <div className="min-w-0">
-                    <span className="text-xs md:text-[13px] font-semibold text-[#17251C] group-hover:text-[#15803D] transition-colors block truncate">
+                    <span className="text-xs md:text-[13px] font-semibold text-[#17251C] group-hover:text-[#15803D] transition-colors block leading-snug line-clamp-2">
                       {row.label}
                     </span>
                     <span className="text-[11px] text-[#647067] block mt-0.5 truncate">
-                      {row.farmerName ? `${row.farmerName} · ` : ""}
                       {row.timestamp || row.date}
                     </span>
                   </div>
@@ -208,7 +304,7 @@ export function PendingPaymentsTable({
           Pending Payments (Top Farmers)
         </h2>
         <Link
-          to="/payments/outstanding-balances"
+          to="/payments"
           className="text-xs font-semibold text-[#15803D] hover:underline flex items-center gap-1 group no-underline"
         >
           <span>View All</span>

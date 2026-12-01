@@ -44,6 +44,7 @@ export const resources = {
           title: "Payments",
           description: "Review money to collect and past receipts.",
         },
+        expenses: { title: "Expenses", description: "Record and manage your business expenses." },
         reports: {
           title: "Reports & Analytics",
           description: "Review trends across work, equipment and collections.",
@@ -99,6 +100,7 @@ export const resources = {
           title: "చెల్లింపులు",
           description: "రావాల్సిన డబ్బు, గత రసీదులను చూడండి.",
         },
+        expenses: { title: "ఖర్చులు", description: "వ్యాపార ఖర్చులను నమోదు చేసి నిర్వహించండి." },
         reports: {
           title: "నివేదికలు, విశ్లేషణ",
           description: "పని, యంత్రాలు, వసూళ్ల ధోరణులను చూడండి.",
@@ -154,6 +156,7 @@ export const resources = {
           title: "भुगतान",
           description: "बकाया और पुरानी रसीदें देखें।",
         },
+        expenses: { title: "खर्च", description: "व्यापार के खर्च दर्ज करें और प्रबंधित करें।" },
         reports: {
           title: "रिपोर्ट और विश्लेषण",
           description: "काम, मशीनों और वसूली के रुझान देखें।",

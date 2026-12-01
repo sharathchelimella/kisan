@@ -7,6 +7,7 @@ import {
   BarChart3,
   Settings,
   Receipt,
+  Wallet,
   X,
   Menu,
 } from "lucide-react";
@@ -71,7 +72,7 @@ export function Sidebar({
               type="button"
               onClick={onClose}
               className="md:hidden text-white/70 hover:text-white p-1.5 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
-              aria-label="Close navigation"
+              aria-label={t("shell.closeNavigation")}
             >
               <X size={20} aria-hidden="true" />
             </button>
@@ -94,7 +95,7 @@ export function Sidebar({
           }
         >
           <Home size={19} className="flex-shrink-0" aria-hidden="true" />
-          <span>Dashboard</span>
+          <span>{t("pages.dashboard.title")}</span>
         </NavLink>
 
         {/* 2. Farmers */}
@@ -110,7 +111,7 @@ export function Sidebar({
           }
         >
           <Users size={19} className="flex-shrink-0" aria-hidden="true" />
-          <span>Farmers</span>
+          <span>{t("pages.farmers.title")}</span>
         </NavLink>
 
         {/* 3. Machinery / Tools */}
@@ -126,7 +127,7 @@ export function Sidebar({
           }
         >
           <Tractor size={19} className="flex-shrink-0" aria-hidden="true" />
-          <span>Machinery / Tools</span>
+          <span>{t("pages.machinery.title")}</span>
         </NavLink>
 
         {/* 4. Add Work (Service) */}
@@ -142,7 +143,7 @@ export function Sidebar({
           }
         >
           <PlusSquare size={19} className="flex-shrink-0" aria-hidden="true" />
-          <span>Add Work (Service)</span>
+          <span>{t("pages.addWork.title")}</span>
         </NavLink>
 
         {/* 5. Bills / Invoices */}
@@ -158,7 +159,7 @@ export function Sidebar({
           }
         >
           <Receipt size={19} className="flex-shrink-0" aria-hidden="true" />
-          <span>Bills / Invoices</span>
+          <span>{t("pages.invoices.title")}</span>
         </NavLink>
 
         {/* 6. Payments matching payments.jpeg */}
@@ -173,11 +174,30 @@ export function Sidebar({
             }`
           }
         >
-          <span className="w-5 text-center font-bold text-base leading-none flex-shrink-0" aria-hidden="true">₹</span>
-          <span>Payments</span>
+          <span
+            className="w-5 text-center font-bold text-base leading-none flex-shrink-0"
+            aria-hidden="true"
+          >
+            ₹
+          </span>
+          <span>{t("pages.payments.title")}</span>
         </NavLink>
 
-        {/* 7. Reports */}
+        {/* Expenses */}
+        <NavLink
+          to="/expenses"
+          onClick={onClose}
+          className={({ isActive }) =>
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 ${
+              isActive ? "bg-[#2EA44F] text-white font-semibold shadow-sm" : "text-white/85 hover:text-white hover:bg-white/10"
+            }`
+          }
+        >
+          <Wallet size={19} className="flex-shrink-0" aria-hidden="true" />
+          <span>{t("expenses.title")}</span>
+        </NavLink>
+
+        {/* Reports */}
         <NavLink
           to="/reports"
           onClick={onClose}
@@ -190,7 +210,7 @@ export function Sidebar({
           }
         >
           <BarChart3 size={19} className="flex-shrink-0" aria-hidden="true" />
-          <span>Reports</span>
+          <span>{t("pages.reports.title")}</span>
         </NavLink>
 
         {/* 8. Settings */}
@@ -206,7 +226,7 @@ export function Sidebar({
           }
         >
           <Settings size={19} className="flex-shrink-0" aria-hidden="true" />
-          <span>Settings</span>
+          <span>{t("pages.settings.title")}</span>
         </NavLink>
       </nav>
 
@@ -224,11 +244,16 @@ export function MobileNavigation() {
   const location = useLocation();
 
   const primaryMobileTabs = [
-    { path: "/dashboard", label: "Dashboard", icon: Home },
-    { path: "/farmers", label: "Farmers", icon: Users },
-    { path: "/jobs/new", label: "Add Work", icon: PlusSquare, highlight: true },
-    { path: "/machinery", label: "Machinery", icon: Tractor },
-    { path: "/reports", label: "Reports", icon: BarChart3 },
+    { path: "/dashboard", label: t("pages.dashboard.title"), icon: Home },
+    { path: "/farmers", label: t("pages.farmers.title"), icon: Users },
+    {
+      path: "/jobs/new",
+      label: t("pages.addWork.title"),
+      icon: PlusSquare,
+      highlight: true,
+    },
+    { path: "/machinery", label: t("pages.machinery.title"), icon: Tractor },
+    { path: "/reports", label: t("pages.reports.title"), icon: BarChart3 },
   ];
 
   return (
@@ -243,7 +268,10 @@ export function MobileNavigation() {
       )}
 
       {/* Mobile Drawer */}
-      <Sidebar mobileOpen={mobileMenuOpen} onClose={() => setMobileMenuOpen(false)} />
+      <Sidebar
+        mobileOpen={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+      />
 
       {/* Bottom Bar for Mobile Devices */}
       <nav
@@ -262,12 +290,16 @@ export function MobileNavigation() {
                 tab.highlight
                   ? "bg-[#15803D] text-white -mt-4 px-3 py-2 rounded-full shadow-md hover:bg-[#16883D]"
                   : isActive
-                  ? "text-[#15803D] font-bold"
-                  : "text-[#64748B] hover:text-[#14251C]"
+                    ? "text-[#15803D] font-bold"
+                    : "text-[#64748B] hover:text-[#14251C]"
               }`}
             >
               <Icon size={tab.highlight ? 22 : 20} aria-hidden="true" />
-              <span className={tab.highlight ? "text-[10px] mt-0.5" : "text-[11px] mt-0.5"}>
+              <span
+                className={
+                  tab.highlight ? "text-[10px] mt-0.5" : "text-[11px] mt-0.5"
+                }
+              >
                 {tab.label}
               </span>
             </Link>

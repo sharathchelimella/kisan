@@ -22,7 +22,10 @@ export interface FarmersClient {
   summary?(): Promise<FarmerSummary>;
   get(id: string): Promise<Farmer>;
   statement?(id: string): Promise<FarmerStatement>;
-  statementPdf?(id: string): Promise<Blob>;
+  statementPdf?(
+    id: string,
+    filter?: { year?: string; service?: string; status?: string },
+  ): Promise<Blob>;
   save(input: FarmerInput, id?: string): Promise<Farmer>;
   archive(id: string): Promise<Farmer>;
   delete?(id: string): Promise<{ success: boolean }>;
@@ -57,9 +60,13 @@ const httpFarmers: FarmersClient = {
       await request("/" + encodeURIComponent(id) + "/statement"),
     );
   },
-  async statementPdf(id) {
+  async statementPdf(id, filter) {
+    const query = new URLSearchParams();
+    if (filter?.year) query.set("year", filter.year);
+    if (filter?.service) query.set("service", filter.service);
+    if (filter?.status) query.set("status", filter.status);
     const res = await fetch(
-      `${API_PREFIX}/farmers/${encodeURIComponent(id)}/statement/pdf`,
+      `${API_PREFIX}/farmers/${encodeURIComponent(id)}/statement/pdf${query.size ? `?${query}` : ""}`,
     );
     if (!res.ok) throw new Error("Statement PDF unavailable");
     return res.blob();
@@ -100,3 +107,25 @@ export const farmersClient =
   import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_API === "true"
     ? demoFarmersClient
     : httpFarmers;
+
+export async function listAllFarmers(q?: string): Promise<Farmer[]> {
+  async function byArchiveState(archived: "true" | "false") {
+    const items: Farmer[] = [];
+    for (let page = 1; ; page++) {
+      const result = await farmersClient.list({
+        q,
+        archived,
+        page,
+        pageSize: 100,
+      });
+      items.push(...result.items);
+      if (page * 100 >= result.total || !result.items.length) break;
+    }
+    return items;
+  }
+  const [active, archived] = await Promise.all([
+    byArchiveState("false"),
+    byArchiveState("true"),
+  ]);
+  return [...active, ...archived];
+}

@@ -8,9 +8,8 @@ import {
 } from "../components/AnalyticsCharts";
 import {
   CompactRecentActivity,
-  PendingPaymentsTable,
+  OutstandingPaymentsTable,
 } from "../components/DashboardSections";
-import { Loading } from "../components/ui";
 
 export function DashboardPage() {
   const current = new Intl.DateTimeFormat("en-CA", {
@@ -29,7 +28,7 @@ export function DashboardPage() {
   const { data, loading, error } = useDashboard({
     from: dateRange.from,
     to: dateRange.to,
-    asOf: current,
+    asOf: dateRange.to,
   });
 
   return (
@@ -52,8 +51,20 @@ export function DashboardPage() {
       </div>
 
       {loading && !data && (
-        <div className="py-6 flex items-center justify-center">
-          <Loading />
+        <div
+          className="space-y-4 animate-pulse"
+          role="status"
+          aria-label="Loading dashboard"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((index) => (
+              <div key={index} className="h-28 rounded-2xl bg-[#EAF2EB]" />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 h-72 rounded-2xl bg-[#EEF3EF]" />
+            <div className="lg:col-span-5 h-72 rounded-2xl bg-[#EEF3EF]" />
+          </div>
         </div>
       )}
 
@@ -67,41 +78,63 @@ export function DashboardPage() {
       )}
 
       {/* Row 1: Four Soft Pastel KPI Summary Cards */}
-      <DashboardKpiRow
-        workValuePaise={data?.workValuePaise ?? 0}
-        collectionsPaise={data?.collectionsPaise ?? 0}
-        pendingPaise={data?.outstandingPaise ?? 0}
-        utilizationPct={data?.machineryUtilizationPct}
-        workValueGrowth={data?.revenueGrowthPct}
-        collectionsGrowth={data?.collectedGrowthPct}
-        pendingGrowth={data?.pendingGrowthPct}
-        utilizationGrowth={data?.machineryGrowthPct}
-        pendingFarmersCount={data?.pendingFarmersCount}
-        completedJobsCount={data?.completedJobCount}
-      />
+      {data && (
+        <DashboardKpiRow
+          workValuePaise={data?.workValuePaise ?? 0}
+          collectionsPaise={data?.collectionsPaise ?? 0}
+          pendingPaise={data?.outstandingPaise ?? 0}
+          workValueGrowth={data?.revenueGrowthPct}
+          collectionsGrowth={data?.collectedGrowthPct}
+          pendingGrowth={data?.pendingGrowthPct}
+          completedGrowth={data?.worksGrowthPct}
+          pendingFarmersCount={data?.pendingFarmersCount}
+          completedJobsCount={data?.completedJobCount}
+          from={dateRange.from}
+          to={dateRange.to}
+        />
+      )}
+
+      {data && (
+        <p className="text-[11px] text-[#647067]">
+          Work amount, collections and completed works: {dateRange.from} to{" "}
+          {dateRange.to}. Pending amount: outstanding balance as of{" "}
+          {dateRange.to}.
+        </p>
+      )}
 
       {/* Row 2: Revenue Trend Bar Chart (~58%) & Dynamic Machinery Utilization (~42%) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-5 items-stretch">
-        <div className="lg:col-span-7 flex flex-col">
-          <RevenueTrendBarChart
-            data6={data?.monthlyTrend ?? []}
-            data12={data?.monthlyTrend12 ?? []}
-          />
+      {data && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-5 items-stretch">
+          <div className="lg:col-span-7 flex flex-col">
+            <RevenueTrendBarChart
+              data6={data?.monthlyTrend ?? []}
+              data12={data?.monthlyTrend12 ?? []}
+            />
+          </div>
+          <div className="lg:col-span-5 flex flex-col">
+            <MachineryUtilizationSection
+              items={data?.machineryStats ?? []}
+              from={dateRange.from}
+              to={dateRange.to}
+            />
+          </div>
         </div>
-        <div className="lg:col-span-5 flex flex-col">
-          <MachineryUtilizationSection items={data?.machineryStats ?? []} />
-        </div>
-      </div>
+      )}
 
       {/* Row 3: Recent Activity (~42%) & Pending Payments Top Farmers (~58%) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-5 items-stretch">
-        <div className="lg:col-span-5 xl:col-span-5 flex flex-col">
-          <CompactRecentActivity items={data?.recentActivity ?? []} />
+      {data && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-5 items-stretch">
+          <div className="lg:col-span-5 xl:col-span-5 flex flex-col">
+            <CompactRecentActivity items={data?.recentActivity ?? []} />
+          </div>
+          <div className="lg:col-span-7 xl:col-span-7 flex flex-col">
+            <OutstandingPaymentsTable
+              items={data?.pendingPaymentsTopFarmers ?? []}
+              asOf={dateRange.to}
+            />
+          </div>
         </div>
-        <div className="lg:col-span-7 xl:col-span-7 flex flex-col">
-          <PendingPaymentsTable items={data?.pendingPaymentsTopFarmers ?? []} />
-        </div>
-      </div>
+      )}
     </div>
   );
 }

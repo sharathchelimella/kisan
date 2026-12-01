@@ -1,9 +1,5 @@
-import {
-  Coins,
-  Clock,
-  Tractor,
-  Wallet,
-} from "lucide-react";
+import { Coins, Clock, CheckCircle2, Wallet } from "lucide-react";
+import { Link } from "react-router-dom";
 
 export function formatInr(paise: number): string {
   const rupees = Math.round(paise / 100);
@@ -16,7 +12,8 @@ export interface KpiCardProps {
   growth?: number;
   comparisonText?: string;
   subtitle?: string;
-  type: "workValue" | "collections" | "pending" | "utilization";
+  type: "workValue" | "collections" | "pending" | "completed";
+  to?: string;
 }
 
 export function KpiCard({
@@ -26,6 +23,7 @@ export function KpiCard({
   comparisonText = "vs last period",
   subtitle,
   type,
+  to,
 }: KpiCardProps) {
   const isPositive = (growth ?? 0) >= 0;
 
@@ -48,20 +46,18 @@ export function KpiCard({
       iconColor: "text-[#D97706]",
       icon: Clock,
     },
-    utilization: {
+    completed: {
       cardBg: "bg-[#E2F4FC] border-[#CCEAF7]",
       iconBg: "bg-[#BAE6FD]",
       iconColor: "text-[#0284C7]",
-      icon: Tractor,
+      icon: CheckCircle2,
     },
   }[type];
 
   const Icon = cardConfig.icon;
 
-  return (
-    <div
-      className={`rounded-2xl border p-3.5 sm:p-4 shadow-xs transition-shadow duration-200 flex items-center gap-3.5 md:gap-4 min-h-[110px] ${cardConfig.cardBg}`}
-    >
+  const content = (
+    <>
       {/* Circular Pastel Icon Container on Left */}
       <div
         className={`w-11 h-11 md:w-12 md:h-12 rounded-full flex items-center justify-center flex-shrink-0 ${cardConfig.iconBg} ${cardConfig.iconColor} shadow-xs`}
@@ -108,12 +104,24 @@ export function KpiCard({
             <span className="text-[#647067] font-medium">{comparisonText}</span>
           </div>
         ) : subtitle ? (
-          <span className="text-[11px] text-[#647067] font-medium block truncate">
+          <span className="text-[11px] text-[#647067] font-medium block leading-snug">
             {subtitle}
           </span>
         ) : null}
       </div>
-    </div>
+    </>
+  );
+  const className = `rounded-2xl border p-3.5 sm:p-4 shadow-xs transition-all duration-200 flex items-center gap-3.5 md:gap-4 min-h-[110px] ${cardConfig.cardBg} ${to ? "hover:shadow-md hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[#15803D]" : ""}`;
+  return to ? (
+    <Link
+      to={to}
+      className={className}
+      aria-label={`${title}: ${value}. View records`}
+    >
+      {content}
+    </Link>
+  ) : (
+    <div className={className}>{content}</div>
   );
 }
 
@@ -121,31 +129,28 @@ export function DashboardKpiRow({
   workValuePaise = 0,
   collectionsPaise = 0,
   pendingPaise = 0,
-  utilizationPct,
+  completedJobsCount = 0,
   workValueGrowth,
   collectionsGrowth,
   pendingGrowth,
-  utilizationGrowth,
+  completedGrowth,
   pendingFarmersCount,
-  completedJobsCount,
-  configuredEquipmentCount,
-  activeEquipmentCount,
+  from,
+  to,
 }: {
   workValuePaise?: number;
   collectionsPaise?: number;
   pendingPaise?: number;
-  utilizationPct?: number;
   workValueGrowth?: number;
   collectionsGrowth?: number;
   pendingGrowth?: number;
-  utilizationGrowth?: number;
+  completedGrowth?: number;
   pendingFarmersCount?: number;
   completedJobsCount?: number;
-  configuredEquipmentCount?: number;
-  activeEquipmentCount?: number;
+  from: string;
+  to: string;
 }) {
-  const collectionPct =
-    workValuePaise > 0 ? Math.round((collectionsPaise / workValuePaise) * 100) : 0;
+  const period = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-5">
       {/* 1. Total Work Amount */}
@@ -159,6 +164,7 @@ export function DashboardKpiRow({
             : undefined
         }
         type="workValue"
+        to={`/jobs?state=BILLED&${period}`}
       />
 
       {/* 2. Total Collections */}
@@ -166,8 +172,9 @@ export function DashboardKpiRow({
         title="Total Collections"
         value={formatInr(collectionsPaise)}
         growth={collectionsGrowth}
-        subtitle={`${collectionPct}% of billed work collected`}
+        subtitle="Payments received in selected period"
         type="collections"
+        to={`/activities?type=PAYMENT&${period}`}
       />
 
       {/* 3. Pending Amount */}
@@ -181,23 +188,17 @@ export function DashboardKpiRow({
             : undefined
         }
         type="pending"
+        to="/payments"
       />
 
-      {/* 4. Machinery Utilization */}
+      {/* 4. Completed Works */}
       <KpiCard
-        title="Machinery Utilization"
-        value={
-          utilizationPct === undefined ? "Not enough data" : `${utilizationPct}%`
-        }
-        growth={utilizationGrowth}
-        subtitle={
-          utilizationPct === undefined
-            ? "Set available hours in Machinery"
-            : configuredEquipmentCount !== undefined && activeEquipmentCount !== undefined
-              ? `${configuredEquipmentCount} of ${activeEquipmentCount} active assets configured`
-              : undefined
-        }
-        type="utilization"
+        title="Completed Works"
+        value={String(completedJobsCount)}
+        growth={completedGrowth}
+        subtitle="Completed jobs in selected period"
+        type="completed"
+        to={`/jobs?state=BILLED&${period}`}
       />
     </div>
   );

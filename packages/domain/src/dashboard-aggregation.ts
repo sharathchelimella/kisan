@@ -104,8 +104,7 @@ export function computeDashboardMetrics(
     (receipt) => receipt.status === "POSTED",
   );
   const periodReceipts = postedReceipts.filter(
-    (receipt) =>
-      receipt.paymentDate >= from && receipt.paymentDate <= to,
+    (receipt) => receipt.paymentDate >= from && receipt.paymentDate <= to,
   );
   const collectionsPaise = sum(periodReceipts.map((r) => r.amountPaise));
 
@@ -120,8 +119,8 @@ export function computeDashboardMetrics(
     if (receipt.status === "POSTED") return true;
     return Boolean(
       receipt.status === "REVERSED" &&
-        receipt.reversedAt &&
-        receipt.reversedAt > asOfEndIso,
+      receipt.reversedAt &&
+      receipt.reversedAt > asOfEndIso,
     );
   });
 
@@ -154,6 +153,7 @@ export function computeDashboardMetrics(
       village: string;
       services: Set<string>;
       pendingBillsCount: number;
+      unpaidJobIds: Set<string>;
       totalPaise: number;
       paidPaise: number;
       pendingPaise: number;
@@ -176,11 +176,13 @@ export function computeDashboardMetrics(
         village: farmer?.village ?? inv.farmerSnapshot.village,
         services: new Set<string>(),
         pendingBillsCount: 0,
+        unpaidJobIds: new Set<string>(),
         totalPaise: 0,
         paidPaise: 0,
         pendingPaise: 0,
       };
       entry.pendingBillsCount += 1;
+      entry.unpaidJobIds.add(inv.jobId);
       entry.totalPaise += netTotal;
       entry.paidPaise += paid;
       entry.pendingPaise += due;
@@ -202,6 +204,7 @@ export function computeDashboardMetrics(
         farmerName: entry.farmerName,
         village: entry.village,
         pendingBillsCount: entry.pendingBillsCount,
+        unpaidWorksCount: entry.unpaidJobIds.size,
         works:
           entry.pendingBillsCount === 1
             ? workNames || "1 Pending Bill"
@@ -243,9 +246,15 @@ export function computeDashboardMetrics(
       };
     })
     .sort((a, b) => {
-      const aScore = (a.worksCount > 0 ? 1 : 0) * 10 + (a.kind === "TRACTOR" ? 2 : 0);
-      const bScore = (b.worksCount > 0 ? 1 : 0) * 10 + (b.kind === "TRACTOR" ? 2 : 0);
-      return bScore - aScore || b.worksCount - a.worksCount || a.name.localeCompare(b.name);
+      const aScore =
+        (a.worksCount > 0 ? 1 : 0) * 10 + (a.kind === "TRACTOR" ? 2 : 0);
+      const bScore =
+        (b.worksCount > 0 ? 1 : 0) * 10 + (b.kind === "TRACTOR" ? 2 : 0);
+      return (
+        bScore - aScore ||
+        b.worksCount - a.worksCount ||
+        a.name.localeCompare(b.name)
+      );
     });
 
   // Previous period comparison
@@ -276,8 +285,8 @@ export function computeDashboardMetrics(
     if (receipt.status === "POSTED") return true;
     return Boolean(
       receipt.status === "REVERSED" &&
-        receipt.reversedAt &&
-        receipt.reversedAt > prevEndIso,
+      receipt.reversedAt &&
+      receipt.reversedAt > prevEndIso,
     );
   });
   const prevPaidMap = new Map<string, number>();
@@ -300,7 +309,10 @@ export function computeDashboardMetrics(
     issuedInvoices
       .filter((inv) => istDateString(inv.issuedAt) <= prevTo)
       .map((inv) => {
-        const netTotal = Math.max(0, inv.totalPaise - (inv.adjustmentPaise ?? 0));
+        const netTotal = Math.max(
+          0,
+          inv.totalPaise - (inv.adjustmentPaise ?? 0),
+        );
         return Math.max(
           0,
           netTotal - Math.min(netTotal, prevPaidMap.get(inv.id) ?? 0),
@@ -327,18 +339,37 @@ export function computeDashboardMetrics(
   // Real activity feed across modules
   type RawActivity = RecentActivityItem & { sortKey: string };
   const rawActivities: RawActivity[] = [];
+  const issuedInvoiceJobIds = new Set(
+    source.invoices
+      .filter((invoice) => invoice.lifecycle === "ISSUED")
+      .map((invoice) => invoice.jobId),
+  );
+  const completedJobIds = new Set(completedJobs.map((job) => job.id));
+  const equipmentById = new Map(
+    source.equipment.map((item) => [item.id, item]),
+  );
 
   for (const job of source.jobs) {
     if (job.state === "CANCELLED") continue;
     const farmer = farmerById.get(job.farmerId);
     const serviceLabel = job.lines[0]?.serviceNameSnapshot ?? "Machinery work";
-    const stamp = job.completedAt ?? job.createdAt ?? `${job.workDate}T10:00:00.000Z`;
+    const machineryLabel = [
+      ...new Set(job.lines.flatMap((line) => line.equipmentIds)),
+    ]
+      .map((id) => equipmentById.get(id)?.name)
+      .filter(Boolean)
+      .join(" + ");
+    const billed = job.state !== "DRAFT" && issuedInvoiceJobIds.has(job.id);
+    const stamp =
+      job.completedAt ?? job.createdAt ?? `${job.workDate}T10:00:00.000Z`;
     rawActivities.push({
       id: `job-${job.id}`,
       kind: job.state === "DRAFT" ? "WORK_RECORDED" : "WORK_COMPLETED",
       date: job.workDate,
-      timestamp: `${job.workDate} · ${istDateString(stamp)}`,
-      label: `${job.state === "DRAFT" ? "Work drafted" : "Work completed"} for ${farmer?.name ?? "Farmer"} (${serviceLabel})`,
+      timestamp: job.workDate,
+      label: billed
+        ? `Work recorded and billed for ${farmer?.name ?? "Farmer"} – ${machineryLabel || serviceLabel}`
+        : `${job.state === "DRAFT" ? "Work drafted" : "Work completed"} for ${farmer?.name ?? "Farmer"} – ${machineryLabel || serviceLabel}`,
       amountPaise: job.totalPaise,
       farmerName: farmer?.name,
       reference: job.id.slice(-8),
@@ -350,6 +381,7 @@ export function computeDashboardMetrics(
   }
 
   for (const inv of source.invoices) {
+    if (inv.lifecycle === "ISSUED" && completedJobIds.has(inv.jobId)) continue;
     const invDate = istDateString(inv.issuedAt);
     rawActivities.push({
       id: `inv-${inv.id}`,
@@ -463,6 +495,7 @@ export function computeDashboardMetrics(
   }
 
   const recentActivity: RecentActivityItem[] = rawActivities
+    .filter((entry) => entry.date >= from && entry.date <= to)
     .sort((a, b) => b.sortKey.localeCompare(a.sortKey))
     .slice(0, 20)
     .map((entry) => {
@@ -497,9 +530,7 @@ export function computeDashboardMetrics(
     farmerCount: activeFarmers.length,
     completedJobCount,
     todayWorkPaise: sum(
-      completedJobs
-        .filter((j) => j.workDate === asOf)
-        .map((j) => j.totalPaise),
+      completedJobs.filter((j) => j.workDate === asOf).map((j) => j.totalPaise),
     ),
     todayCollectionsPaise: sum(
       postedReceipts
@@ -511,8 +542,10 @@ export function computeDashboardMetrics(
     collectedGrowthPct: growthPct(collectionsPaise, prevCollections),
     pendingGrowthPct: growthPct(outstandingPaise, prevOutstanding),
     machineryGrowthPct:
-      fleet.utilizationPct !== undefined && prevFleet.utilizationPct !== undefined
-        ? Math.round((fleet.utilizationPct - prevFleet.utilizationPct) * 10) / 10
+      fleet.utilizationPct !== undefined &&
+      prevFleet.utilizationPct !== undefined
+        ? Math.round((fleet.utilizationPct - prevFleet.utilizationPct) * 10) /
+          10
         : undefined,
     collectedPct,
     pendingPct,

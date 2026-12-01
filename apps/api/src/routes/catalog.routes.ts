@@ -10,6 +10,7 @@ import { CatalogReferenceError } from "../services/catalog.service";
 import { createCatalogController } from "../controllers/catalog.controller";
 import { calculateEquipmentAnalytics, jobSchema } from "@kisan/contracts";
 import { JobModel } from "../models/Job.model";
+import { FarmerModel } from "../models/Farmer.model";
 import mongoose from "mongoose";
 
 export function createCatalogRouter(
@@ -57,6 +58,17 @@ export function createCatalogRouter(
               : {}),
           }).lean()
         : [];
+    const farmerIds = [
+      ...new Set(jobRecords.map((job) => String(job.farmerId))),
+    ];
+    const farmerRecords = farmerIds.length
+      ? await FarmerModel.find({ businessId, _id: { $in: farmerIds } })
+          .select("name")
+          .lean()
+      : [];
+    const farmerNames = Object.fromEntries(
+      farmerRecords.map((farmer) => [String(farmer._id), farmer.name]),
+    );
     const equipment = [];
     for (let page = 1; ; page += 1) {
       const result = await repository.equipmentList(businessId, {
@@ -84,7 +96,7 @@ export function createCatalogRouter(
       }),
     );
     res.json({
-      data: calculateEquipmentAnalytics(equipment, jobs, from, to),
+      data: calculateEquipmentAnalytics(equipment, jobs, from, to, farmerNames),
       meta: { requestId: res.locals.requestId },
     });
   });

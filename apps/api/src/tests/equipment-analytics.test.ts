@@ -99,3 +99,24 @@ it("calculates utilization only for an exact availability period with complete r
     ).byId.tractor.utilizationPct,
   ).toBeUndefined();
 });
+it("preserves work history attribution and historical rates for each physical asset", () => {
+  const defaultJob = job("a", "rotavator", 600000);
+  const customTotal = job("b", "plough", 500000);
+  customTotal.lines[0].pricingMode = "CUSTOM_TOTAL";
+  const summary = calculateEquipmentAnalytics(
+    equipment,
+    [defaultJob, customTotal],
+    undefined,
+    undefined,
+    { farmer: "Ravi Kumar" },
+  );
+  expect(summary.byId.rotavator.history[0]).toMatchObject({
+    farmerId: "farmer",
+    farmerName: "Ravi Kumar",
+    ratePaise: 150000,
+    operatingHours: 3,
+    equipmentIds: ["tractor", "rotavator"],
+  });
+  expect(summary.byId.plough.history[0].ratePaise).toBeUndefined();
+  expect(summary.businessWorkPaise).toBe(1100000);
+});

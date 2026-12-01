@@ -4,7 +4,7 @@ import { periodSchema } from "./dashboard.contract";
 import { paymentMethodSchema } from "./payment.contract";
 
 export const reportPeriodSchema = periodSchema.safeExtend({
-  groupBy: z.enum(["day", "week", "month"]),
+  groupBy: z.enum(["day", "week", "month", "year"]),
 });
 export const revenuePointSchema = z.object({
   date: businessDateSchema,

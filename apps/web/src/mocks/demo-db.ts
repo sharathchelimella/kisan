@@ -40,7 +40,7 @@ import {
   computeDashboardMetrics,
   computeInvoiceLineBalances,
   deriveStatus,
-  formatDurationLabel,
+  farmerWorkBillingDisplay,
   istDateString,
   multiplyRate,
   normalizeWorkLine,
@@ -241,7 +241,10 @@ function createInitialState() {
   // Section 15 fixture for farmers[0] (DEMO Ravi Kumar):
   // 5 completed & automatically billed works (4+3+5+2 = 14 service-acres, 3 trips):
   // ₹6,000 + ₹3,600 + ₹5,000 + ₹6,000 + ₹3,000 = ₹23,600; 5 payments = ₹14,000; Pending = ₹9,600.
-  const jobs: (Job & { revisions?: JobRecord["revisions"]; invoiceNumber?: string })[] = [
+  const jobs: (Job & {
+    revisions?: JobRecord["revisions"];
+    invoiceNumber?: string;
+  })[] = [
     {
       id: "DEMO-work-1001",
       farmerId: farmers[0].id,
@@ -453,11 +456,66 @@ function createInitialState() {
     date: string;
     ref: string;
   }[] = [
-    { id: "DEMO-rec-1", invoiceId: "DEMO-invoice-1", invoiceNumber: "KMM-000001", jobId: "DEMO-work-1001", lineId: "DEMO-line-1", serviceName: "Tractor + Rotavator", amountPaise: 400000, method: "UPI", date: d1, ref: "REC-0001" },
-    { id: "DEMO-rec-2", invoiceId: "DEMO-invoice-1", invoiceNumber: "KMM-000001", jobId: "DEMO-work-1001", lineId: "DEMO-line-1", serviceName: "Tractor + Rotavator", amountPaise: 200000, method: "CASH", date: d2, ref: "REC-0002" },
-    { id: "DEMO-rec-3", invoiceId: "DEMO-invoice-2", invoiceNumber: "KMM-000002", jobId: "DEMO-work-1002", lineId: "DEMO-line-2", serviceName: "Tractor + Plough", amountPaise: 360000, method: "BANK", date: d3, ref: "REC-0003" },
-    { id: "DEMO-rec-4", invoiceId: "DEMO-invoice-3", invoiceNumber: "KMM-000003", jobId: "DEMO-work-1003", lineId: "DEMO-line-3", serviceName: "Tractor + Cultivator", amountPaise: 240000, method: "UPI", date: d4, ref: "REC-0004" },
-    { id: "DEMO-rec-5", invoiceId: "DEMO-invoice-4", invoiceNumber: "KMM-000004", jobId: "DEMO-work-1004", lineId: "DEMO-line-4", serviceName: "Tractor + Trailer", amountPaise: 200000, method: "CASH", date: d5, ref: "REC-0005" },
+    {
+      id: "DEMO-rec-1",
+      invoiceId: "DEMO-invoice-1",
+      invoiceNumber: "KMM-000001",
+      jobId: "DEMO-work-1001",
+      lineId: "DEMO-line-1",
+      serviceName: "Tractor + Rotavator",
+      amountPaise: 400000,
+      method: "UPI",
+      date: d1,
+      ref: "REC-0001",
+    },
+    {
+      id: "DEMO-rec-2",
+      invoiceId: "DEMO-invoice-1",
+      invoiceNumber: "KMM-000001",
+      jobId: "DEMO-work-1001",
+      lineId: "DEMO-line-1",
+      serviceName: "Tractor + Rotavator",
+      amountPaise: 200000,
+      method: "CASH",
+      date: d2,
+      ref: "REC-0002",
+    },
+    {
+      id: "DEMO-rec-3",
+      invoiceId: "DEMO-invoice-2",
+      invoiceNumber: "KMM-000002",
+      jobId: "DEMO-work-1002",
+      lineId: "DEMO-line-2",
+      serviceName: "Tractor + Plough",
+      amountPaise: 360000,
+      method: "BANK",
+      date: d3,
+      ref: "REC-0003",
+    },
+    {
+      id: "DEMO-rec-4",
+      invoiceId: "DEMO-invoice-3",
+      invoiceNumber: "KMM-000003",
+      jobId: "DEMO-work-1003",
+      lineId: "DEMO-line-3",
+      serviceName: "Tractor + Cultivator",
+      amountPaise: 240000,
+      method: "UPI",
+      date: d4,
+      ref: "REC-0004",
+    },
+    {
+      id: "DEMO-rec-5",
+      invoiceId: "DEMO-invoice-4",
+      invoiceNumber: "KMM-000004",
+      jobId: "DEMO-work-1004",
+      lineId: "DEMO-line-4",
+      serviceName: "Tractor + Trailer",
+      amountPaise: 200000,
+      method: "CASH",
+      date: d5,
+      ref: "REC-0005",
+    },
   ];
 
   const receipts: Receipt[] = fixturePayments.map((p, idx) => ({
@@ -563,7 +621,10 @@ function enrichDemoInvoice(inv: DemoExtendedInvoice): DemoExtendedInvoice {
       adjustmentPaise: inv.adjustmentPaise ?? 0,
       paidPaise: inv.paidPaise,
       duePaise: inv.duePaise,
-      lines: inv.lines.map((l) => ({ lineId: l.lineId, amountPaise: l.amountPaise })),
+      lines: inv.lines.map((l) => ({
+        lineId: l.lineId,
+        amountPaise: l.amountPaise,
+      })),
     },
     receiptRecordsForInvoice(inv.id),
   );
@@ -635,13 +696,17 @@ function formatMachinerySummary(equipmentIds: string[]): string {
   return names.join(" + ") || "Tractor";
 }
 
-function parsePaymentFilter(dateRange: string | undefined, dateStr: string): boolean {
+function parsePaymentFilter(
+  dateRange: string | undefined,
+  dateStr: string,
+): boolean {
   if (!dateRange || dateRange === "ALL") return true;
   const iso = dateStr.slice(0, 10);
   const today = istDateString(new Date());
   if (dateRange === "TODAY") return iso === today;
   if (dateRange === "WEEK") return iso >= addDaysIso(today, -6) && iso <= today;
-  if (dateRange === "MONTH") return iso >= `${today.slice(0, 7)}-01` && iso <= today;
+  if (dateRange === "MONTH")
+    return iso >= `${today.slice(0, 7)}-01` && iso <= today;
   return true;
 }
 
@@ -698,6 +763,8 @@ export const demoDb = {
       })),
       invoices: state.invoices.map((inv) => ({
         id: inv.id,
+        jobId: inv.jobId,
+        workDate: inv.workDate,
         farmerId: inv.farmerId ?? "",
         issuedDate: istDateString(inv.issuedAt),
         village: inv.farmerSnapshot.village,
@@ -730,6 +797,10 @@ export const demoDb = {
       equipment: state.equipment.map((e) => ({ ...e })),
       farmerVillages,
       farmerNames,
+      businessName: demoSession.business.name,
+      activeFarmerIds: state.farmers
+        .filter((farmer) => !farmer.archivedAt)
+        .map((farmer) => farmer.id),
     };
   },
 
@@ -816,8 +887,7 @@ export const demoDb = {
         .filter((f) => Boolean(f.archivedAt) === wantArchived)
         .filter(
           (f) =>
-            !villageFilter ||
-            normalizeFarmerText(f.village) === villageFilter,
+            !villageFilter || normalizeFarmerText(f.village) === villageFilter,
         )
         .filter((f) => {
           if (!search) return true;
@@ -927,6 +997,9 @@ export const demoDb = {
         return {
           jobId: job.id,
           workDate: job.workDate,
+          village: job.village,
+          ...(job.fieldLocation && { fieldLocation: job.fieldLocation }),
+          ...(job.notes && { notes: job.notes }),
           state: job.state,
           invoiceId: job.invoiceId,
           invoiceNumber: inv?.invoiceNumber,
@@ -943,7 +1016,9 @@ export const demoDb = {
               equipmentNames: lineEq,
               unit: l.unit,
               quantity: l.quantity,
-              ...(l.operatingHours != null && { operatingHours: l.operatingHours }),
+              ...(l.operatingHours != null && {
+                operatingHours: l.operatingHours,
+              }),
               ...(l.startTime != null && { startTime: l.startTime }),
               ...(l.endTime != null && { endTime: l.endTime }),
               ...(l.endDate != null && { endDate: l.endDate }),
@@ -955,6 +1030,16 @@ export const demoDb = {
                 paidPaise: lb.paidPaise,
                 duePaise: lb.duePaise,
                 status: lb.status,
+                payments: lb.previousPayments,
+                unattributedPayments:
+                  job.lines.length > 1
+                    ? (computedLines?.workPayments ?? []).filter(
+                        (payment) => !payment.lineId,
+                      )
+                    : [],
+                reconciliationRequired:
+                  computedLines?.hasUnattributedPayments ||
+                  (job.lines.length > 1 && (inv?.adjustmentPaise ?? 0) > 0),
               }),
             };
           }),
@@ -989,7 +1074,10 @@ export const demoDb = {
             : [];
         const invLabel =
           allocs.length > 1
-            ? `${allocs.length} Bills (${allocs.map((a) => a.invoiceNumber).filter(Boolean).join(", ")})`
+            ? `${allocs.length} Bills (${allocs
+                .map((a) => a.invoiceNumber)
+                .filter(Boolean)
+                .join(", ")})`
             : allocs[0]?.invoiceNumber;
         return {
           id: rec.id,
@@ -1211,7 +1299,8 @@ export const demoDb = {
     delete(id: string): { success: boolean } {
       const hasRecords =
         state.jobs.some((j) => j.farmerId === id) ||
-        state.invoices.some((i) => i.farmerId === id);
+        state.invoices.some((i) => i.farmerId === id) ||
+        state.receipts.some((r) => r.farmerId === id);
       if (hasRecords) {
         this.archive(id);
         return { success: true };
@@ -1295,7 +1384,10 @@ export const demoDb = {
           status: normalizedStatus,
         };
         state.equipment[idx] = updated;
-        if (prev.status !== updated.status && updated.status === "MAINTENANCE") {
+        if (
+          prev.status !== updated.status &&
+          updated.status === "MAINTENANCE"
+        ) {
           recordActivity({
             id: `ACT-MAINT-${updated.id}-${Date.now()}`,
             kind: "MAINTENANCE_LOGGED",
@@ -1366,10 +1458,17 @@ export const demoDb = {
 
     analytics(from?: string, to?: string) {
       const filteredJobs = state.jobs.filter(
-        (job) =>
-          (!from || job.workDate >= from) && (!to || job.workDate <= to),
+        (job) => (!from || job.workDate >= from) && (!to || job.workDate <= to),
       );
-      return calculateEquipmentAnalytics(state.equipment, filteredJobs, from, to);
+      return calculateEquipmentAnalytics(
+        state.equipment,
+        filteredJobs,
+        from,
+        to,
+        Object.fromEntries(
+          state.farmers.map((farmer) => [farmer.id, farmer.name]),
+        ),
+      );
     },
   },
 
@@ -1378,14 +1477,16 @@ export const demoDb = {
       return state.farmers
         .filter((f) => !f.archivedAt)
         .map(enrichFarmer)
-        .map(({ id, name, village, mobile, pendingAmountPaise, totalWorks }) => ({
-          id,
-          name,
-          village,
-          mobile,
-          pendingAmountPaise,
-          totalWorks,
-        }));
+        .map(
+          ({ id, name, village, mobile, pendingAmountPaise, totalWorks }) => ({
+            id,
+            name,
+            village,
+            mobile,
+            pendingAmountPaise,
+            totalWorks,
+          }),
+        );
     },
 
     eligibleServices() {
@@ -1428,7 +1529,9 @@ export const demoDb = {
         const existing = state.jobIdempotency.get(key);
         if (existing) {
           if (existing.fingerprint !== fingerprint) {
-            throw new Error("Idempotency key reused with different work details");
+            throw new Error(
+              "Idempotency key reused with different work details",
+            );
           }
           return existing.job;
         }
@@ -1437,7 +1540,9 @@ export const demoDb = {
       const farmer = state.farmers.find((f) => f.id === input.farmerId);
       if (!farmer) throw new Error("Farmer unavailable");
       const lines = input.lines.map((requested) => {
-        const service = state.services.find((s) => s.id === requested.serviceId);
+        const service = state.services.find(
+          (s) => s.id === requested.serviceId,
+        );
         if (!service || !service.active) throw new Error("Service unavailable");
         const outcome = normalizeWorkLine(
           service,
@@ -1494,7 +1599,9 @@ export const demoDb = {
             ...(line.endTime != null && { endTime: line.endTime }),
             ...(line.endDate != null && { endDate: line.endDate }),
             ...(line.endsNextDay != null && { endsNextDay: line.endsNextDay }),
-            ...(line.totalMinutes != null && { totalMinutes: line.totalMinutes }),
+            ...(line.totalMinutes != null && {
+              totalMinutes: line.totalMinutes,
+            }),
             ratePaise:
               (line as { agreedRatePaise?: number }).agreedRatePaise ??
               line.defaultRateSnapshotPaise,
@@ -1513,7 +1620,9 @@ export const demoDb = {
         state.invoices.unshift(invoice);
 
         const updatedFarmerPendingPaise = state.invoices
-          .filter((inv) => inv.farmerId === farmer.id && inv.lifecycle === "ISSUED")
+          .filter(
+            (inv) => inv.farmerId === farmer.id && inv.lifecycle === "ISSUED",
+          )
           .reduce((sum, inv) => sum + inv.duePaise, 0);
 
         const job: Job & { revisions?: JobRecord["revisions"] } = {
@@ -1593,7 +1702,9 @@ export const demoDb = {
           (!search ||
             job.id.toLowerCase().includes(search) ||
             job.village.toLowerCase().includes(search) ||
-            (farmerNames.get(job.farmerId) ?? "").toLowerCase().includes(search)),
+            (farmerNames.get(job.farmerId) ?? "")
+              .toLowerCase()
+              .includes(search)),
       );
       filtered.sort(
         (a, b) =>
@@ -1621,7 +1732,9 @@ export const demoDb = {
               state: job.state,
               totalPaise: job.totalPaise,
               invoiceId: job.invoiceId,
-              ...(inv?.invoiceNumber ? { invoiceNumber: inv.invoiceNumber } : {}),
+              ...(inv?.invoiceNumber
+                ? { invoiceNumber: inv.invoiceNumber }
+                : {}),
               createdAt: job.createdAt,
               updatedAt: job.updatedAt,
               services: job.lines.map((line) => line.serviceNameSnapshot),
@@ -1636,11 +1749,14 @@ export const demoDb = {
                 ...(line.startTime != null && { startTime: line.startTime }),
                 ...(line.endTime != null && { endTime: line.endTime }),
                 ...(line.endDate != null && { endDate: line.endDate }),
-                ...(line.endsNextDay != null && { endsNextDay: line.endsNextDay }),
+                ...(line.endsNextDay != null && {
+                  endsNextDay: line.endsNextDay,
+                }),
                 ...(line.totalMinutes != null && {
                   totalMinutes: line.totalMinutes,
                 }),
-                ratePaise: line.agreedRatePaise ?? line.defaultRateSnapshotPaise,
+                ratePaise:
+                  line.agreedRatePaise ?? line.defaultRateSnapshotPaise,
                 totalPaise: line.totalPaise,
                 equipmentIds: line.equipmentIds,
               })),
@@ -1672,7 +1788,8 @@ export const demoDb = {
 
     complete(id: string): JobRecord {
       const job = state.jobs.find(
-        (value) => value.id === id && value.state === "DRAFT" && !value.invoiceId,
+        (value) =>
+          value.id === id && value.state === "DRAFT" && !value.invoiceId,
       );
       if (!job) throw new Error("Only draft work can be marked completed");
       const farmer = state.farmers.find((f) => f.id === job.farmerId);
@@ -1773,7 +1890,8 @@ export const demoDb = {
       if (input.lines) {
         nextLines = input.lines.map((line) => {
           const service = state.services.find((s) => s.id === line.serviceId);
-          if (!service || !service.active) throw new Error("Service unavailable");
+          if (!service || !service.active)
+            throw new Error("Service unavailable");
           const outcome = normalizeWorkLine(
             service,
             line,
@@ -1792,7 +1910,9 @@ export const demoDb = {
         const newTotal = nextTotalPaise ?? job.totalPaise;
         const adj = linkedInv.adjustmentPaise ?? 0;
         if (adj > newTotal) {
-          throw new Error("Corrected total cannot be lower than credit adjustment");
+          throw new Error(
+            "Corrected total cannot be lower than credit adjustment",
+          );
         }
         linkedInv.workDate = input.workDate ?? job.workDate;
         if (nextLines) {
@@ -1810,7 +1930,9 @@ export const demoDb = {
             ...(line.endTime != null && { endTime: line.endTime }),
             ...(line.endDate != null && { endDate: line.endDate }),
             ...(line.endsNextDay != null && { endsNextDay: line.endsNextDay }),
-            ...(line.totalMinutes != null && { totalMinutes: line.totalMinutes }),
+            ...(line.totalMinutes != null && {
+              totalMinutes: line.totalMinutes,
+            }),
             ratePaise:
               (line as { agreedRatePaise?: number }).agreedRatePaise ??
               line.defaultRateSnapshotPaise,
@@ -1827,7 +1949,8 @@ export const demoDb = {
 
       if (input.workDate) job.workDate = input.workDate;
       if (input.village) job.village = input.village;
-      if (input.fieldLocation !== undefined) job.fieldLocation = input.fieldLocation;
+      if (input.fieldLocation !== undefined)
+        job.fieldLocation = input.fieldLocation;
       if (input.notes !== undefined) job.notes = input.notes;
       if (nextLines && nextTotalPaise !== undefined) {
         job.lines = nextLines;
@@ -1941,7 +2064,11 @@ export const demoDb = {
       };
 
       const filtered = base.filter((inv) => {
-        if (query.status && query.status !== "ALL" && inv.status !== query.status)
+        if (
+          query.status &&
+          query.status !== "ALL" &&
+          inv.status !== query.status
+        )
           return false;
         if (query.tab === "PAID") return inv.status === "PAID";
         if (query.tab === "PENDING") return inv.status === "UNPAID";
@@ -2047,7 +2174,11 @@ export const demoDb = {
       return invoice;
     },
 
-    adjust(id: string, amountPaise: number, reason: string): DemoExtendedInvoice {
+    adjust(
+      id: string,
+      amountPaise: number,
+      reason: string,
+    ): DemoExtendedInvoice {
       const invoice = state.invoices.find(
         (item) => item.id === id && item.lifecycle === "ISSUED",
       );
@@ -2201,7 +2332,9 @@ export const demoDb = {
         .filter((inv) => !query.farmerId || inv.farmerId === query.farmerId)
         .filter(
           (inv) =>
-            !query.status || query.status === "ALL" || inv.status === query.status,
+            !query.status ||
+            query.status === "ALL" ||
+            inv.status === query.status,
         )
         .filter(
           (inv) =>
@@ -2224,11 +2357,7 @@ export const demoDb = {
       const items = issued.slice(start, start + query.pageSize).map((inv) => {
         const eqIds = inv.lines.flatMap((l) => l.equipmentIds);
         const area = inv.lines
-          .map((l) =>
-            l.unit === "HOUR" && l.totalMinutes
-              ? `${formatDurationLabel(l.totalMinutes)} (${l.quantity} Hours)`
-              : `${l.quantity} ${l.unit}`,
-          )
+          .map((l) => farmerWorkBillingDisplay(l).quantityValue)
           .join(", ");
         const computed = computeInvoiceLineBalances(
           {
@@ -2259,7 +2388,8 @@ export const demoDb = {
             serviceName: line.serviceName,
             equipmentIds: line.equipmentIds,
             equipmentNames: eqNames,
-            machineryLabel: eqNames.join(" + ") || line.serviceName || "Tractor",
+            machineryLabel:
+              eqNames.join(" + ") || line.serviceName || "Tractor",
             unit: line.unit,
             quantity: line.quantity,
             ...(line.operatingHours != null && {
@@ -2269,7 +2399,9 @@ export const demoDb = {
             ...(line.endTime != null && { endTime: line.endTime }),
             ...(line.endDate != null && { endDate: line.endDate }),
             ...(line.endsNextDay != null && { endsNextDay: line.endsNextDay }),
-            ...(line.totalMinutes != null && { totalMinutes: line.totalMinutes }),
+            ...(line.totalMinutes != null && {
+              totalMinutes: line.totalMinutes,
+            }),
             ratePaise: line.ratePaise ?? line.amountPaise,
             amountPaise: line.amountPaise,
             paidPaise: lineBal?.paidPaise ?? 0,
@@ -2283,7 +2415,9 @@ export const demoDb = {
           invoiceNumber: inv.invoiceNumber,
           jobId: inv.jobId,
           totalPaise: inv.totalPaise,
-          ...(inv.adjustmentPaise ? { adjustmentPaise: inv.adjustmentPaise } : {}),
+          ...(inv.adjustmentPaise
+            ? { adjustmentPaise: inv.adjustmentPaise }
+            : {}),
           paidPaise: inv.paidPaise,
           duePaise: inv.duePaise,
           status: inv.status,
@@ -2331,7 +2465,9 @@ export const demoDb = {
           const touchedInvs = allocs
             .map((a) => invById.get(a.invoiceId))
             .filter((x): x is DemoExtendedInvoice => Boolean(x));
-          const primaryInv = touchedInvs[0] ?? (r.invoiceId ? invById.get(r.invoiceId) : undefined);
+          const primaryInv =
+            touchedInvs[0] ??
+            (r.invoiceId ? invById.get(r.invoiceId) : undefined);
           const farmer = farmerById.get(r.farmerId);
           const invoiceNumber =
             allocs.length > 1
@@ -2346,9 +2482,9 @@ export const demoDb = {
                   ),
                 ].join(", ")
               : (allocs[0]?.invoiceNumber ??
-                  primaryInv?.invoiceNumber ??
-                  r.invoiceId ??
-                  "—");
+                primaryInv?.invoiceNumber ??
+                r.invoiceId ??
+                "—");
           const explicitServices = (r.allocations ?? [])
             .map((a) => a.serviceName)
             .filter((s): s is string => Boolean(s));
@@ -2365,22 +2501,29 @@ export const demoDb = {
             touchedInvs.every((inv) => inv.duePaise === 0);
           return {
             ...r,
-            farmerName: farmer?.name ?? primaryInv?.farmerSnapshot.name ?? "Farmer",
+            farmerName:
+              farmer?.name ?? primaryInv?.farmerSnapshot.name ?? "Farmer",
             invoiceNumber,
             workDescription,
             paymentType: (allPaid ||
-            (primaryInv && allocs.length <= 1 && r.amountPaise >= primaryInv.totalPaise)
+            (primaryInv &&
+              allocs.length <= 1 &&
+              r.amountPaise >= primaryInv.totalPaise)
               ? "Full"
               : "Partial") as "Full" | "Partial",
           };
         })
         .filter((r) => !query.farmerId || r.farmerId === query.farmerId)
         .filter(
-          (r) => !query.method || query.method === "ALL" || r.method === query.method,
+          (r) =>
+            !query.method ||
+            query.method === "ALL" ||
+            r.method === query.method,
         )
         .filter(
           (r) =>
-            !query.dateRange || parsePaymentFilter(query.dateRange, r.paymentDate),
+            !query.dateRange ||
+            parsePaymentFilter(query.dateRange, r.paymentDate),
         )
         .filter((r) => {
           if (!query.q) return true;
@@ -2484,7 +2627,9 @@ export const demoDb = {
         invoiceId: inv.id,
         invoiceNumber: inv.invoiceNumber,
         totalPaise: inv.totalPaise,
-        ...(inv.adjustmentPaise ? { adjustmentPaise: inv.adjustmentPaise } : {}),
+        ...(inv.adjustmentPaise
+          ? { adjustmentPaise: inv.adjustmentPaise }
+          : {}),
         paidPaise: inv.paidPaise,
         duePaise: inv.duePaise,
         status: inv.status,
@@ -2668,7 +2813,9 @@ export const demoDb = {
           invoiceId: inv.id,
           invoiceNumber: inv.invoiceNumber,
           totalPaise: inv.totalPaise,
-          ...(inv.adjustmentPaise ? { adjustmentPaise: inv.adjustmentPaise } : {}),
+          ...(inv.adjustmentPaise
+            ? { adjustmentPaise: inv.adjustmentPaise }
+            : {}),
           paidPaise: inv.paidPaise,
           duePaise: inv.duePaise,
           status: inv.status,
@@ -2714,7 +2861,9 @@ export const demoDb = {
           invoiceId: inv.id,
           invoiceNumber: inv.invoiceNumber,
           totalPaise: inv.totalPaise,
-          ...(inv.adjustmentPaise ? { adjustmentPaise: inv.adjustmentPaise } : {}),
+          ...(inv.adjustmentPaise
+            ? { adjustmentPaise: inv.adjustmentPaise }
+            : {}),
           paidPaise: inv.paidPaise,
           duePaise: inv.duePaise,
           status: inv.status,
@@ -2722,7 +2871,9 @@ export const demoDb = {
       }
       if (!balances.length) throw new Error("Linked invoice missing");
 
-      const firstInv = state.invoices.find((i) => i.id === balances[0].invoiceId)!;
+      const firstInv = state.invoices.find(
+        (i) => i.id === balances[0].invoiceId,
+      )!;
       recordActivity({
         id: `ACT-REV-${receipt.id}`,
         kind: "PAYMENT_REVERSED",
